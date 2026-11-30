@@ -27,6 +27,7 @@ from soybean_sim.simulation import MonthlyResult, SimulationResult
 
 def test_compact_quantities() -> None:
     """Format large values concisely without changing the calculation inputs."""
+    # Act & Assert
     assert overview._compact(142_065_966.67) == "142.07M"
     assert overview._compact(183_500) == "183.5K"
     assert overview._compact(575) == "575"
@@ -119,10 +120,14 @@ def sample_result(*, missing_soybeans: bool = False) -> SimulationResult:
 
 def test_empty_state_and_public_signature(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep the shared render contract and avoid displaying invented metrics."""
+    # Act & Assert
     assert tuple(signature(overview.render).parameters) == ("result",)
+    # Arrange
     ui = MagicMock()
     monkeypatch.setattr(overview, "st", ui)
+    # Act
     overview.render(None)
+    # Assert
     ui.header.assert_called_once_with("Market Overview")
     assert "Run Simulation" in ui.info.call_args.args[0]
     ui.columns.assert_not_called()
@@ -131,13 +136,16 @@ def test_empty_state_and_public_signature(monkeypatch: pytest.MonkeyPatch) -> No
 
 def test_executed_metrics_and_regional_stocks(monkeypatch: pytest.MonkeyPatch) -> None:
     """Count settled crush and transfers, retaining zero-activity regions."""
+    # Arrange
     result = sample_result()
     before = result.model_dump_json()
     ui = MagicMock()
     cards = [MagicMock() for _ in range(4)]
     ui.columns.side_effect = [cards, [MagicMock() for _ in range(3)]]
     monkeypatch.setattr(overview, "st", ui)
+    # Act
     overview.render(result)
+    # Assert
     assert [call.args for call in ui.metric.call_args_list] == [
         ("Executed crushing (t)", "25"),
         ("Interregional trade (t)", "7"),
@@ -160,8 +168,11 @@ def test_executed_metrics_and_regional_stocks(monkeypatch: pytest.MonkeyPatch) -
     assert rows[2]["Imports (t)"] == rows[2]["Executed crushing (t)"] == "0.00"
     assert rows[2]["Final soybean inventory (t)"] == "10.00"
     assert result.model_dump_json() == before
+    # Arrange
     ui.columns.side_effect = [cards, [MagicMock() for _ in range(3)]]
+    # Act
     overview.render(result)
+    # Assert
     assert (
         ui.dataframe.call_args_list[0].args[0] == ui.dataframe.call_args_list[1].args[0]
     )
@@ -169,13 +180,16 @@ def test_executed_metrics_and_regional_stocks(monkeypatch: pytest.MonkeyPatch) -
 
 def test_missing_inventory_is_not_invented(monkeypatch: pytest.MonkeyPatch) -> None:
     """Mark missing regional and incomplete aggregate inventories as unavailable."""
+    # Arrange
     ui = MagicMock()
     ui.columns.side_effect = [
         [MagicMock() for _ in range(4)],
         [MagicMock() for _ in range(3)],
     ]
     monkeypatch.setattr(overview, "st", ui)
+    # Act
     overview.render(sample_result(missing_soybeans=True))
+    # Assert
     assert (
         ui.dataframe.call_args_list[0].args[0][2]["Final soybean inventory (t)"]
         == "Unavailable"
@@ -185,12 +199,17 @@ def test_missing_inventory_is_not_invented(monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_shared_demo_in_app_and_navigation() -> None:
     """Render the real demo and retain its metrics when navigating between sections."""
+    # Arrange
     original = load_demo_baseline()
+    # Act
     app = AppTest.from_file(
         Path(__file__).resolve().parents[3] / "dashboard/app.py"
     ).run()
+    # Assert
     assert not app.exception and len(app.metric) == 0
+    # Act
     app.button[0].click().run(timeout=30)
+    # Assert
     assert not app.exception
     assert [item.value for item in app.metric] == [
         "960",
@@ -202,6 +221,7 @@ def test_shared_demo_in_app_and_navigation() -> None:
         "3.95K",
     ]
     assert app.dataframe[0].value.shape[0] == 4
+    # Act & Assert
     app.sidebar.radio[0].set_value("Market Analytics").run()
     assert not app.exception
     app.sidebar.radio[0].set_value("Scenario Comparison").run()

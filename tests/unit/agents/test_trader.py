@@ -87,6 +87,7 @@ def _with_price(
 
 def test_public_exports() -> None:
     """Expose the trader, configuration, and missing-observation exception."""
+    # Assert
     assert Trader is implementation.Trader
     assert TraderConfig is implementation.TraderConfig
     assert TraderDecisionError is implementation.TraderDecisionError
@@ -111,12 +112,15 @@ def test_purchase_bands(
     expected_tonnes: float,
 ) -> None:
     """Reduce purchase demand as soybean prices cross the exact 0.90 and 1.10 bounds."""
+    # Arrange
     observed = _with_price(snapshot, Commodity.SOYBEANS, market_price)
+    # Act
     purchases = [
         item
         for item in trader.decide(observed)
         if item.action == DecisionAction.PURCHASE
     ]
+    # Assert
     assert len(purchases) == 1
     assert purchases[0].commodity is Commodity.SOYBEANS
     assert purchases[0].quantity_tonnes == expected_tonnes
@@ -148,8 +152,11 @@ def test_product_sale_bands(
     fraction: float,
 ) -> None:
     """Use each product's reference price and regional stock to scale sale offers."""
+    # Arrange
     observed = _with_price(snapshot, commodity, reference_price * ratio)
+    # Act
     sale = next(item for item in trader.decide(observed) if item.commodity == commodity)
+    # Assert
     assert sale.action is DecisionAction.OFFER_FOR_SALE
     assert sale.quantity_tonnes == pytest.approx(stock * fraction)
     assert 0 < sale.quantity_tonnes <= stock
@@ -159,7 +166,9 @@ def test_decision_attribution_and_order(
     trader: Trader, snapshot: MarketSnapshot
 ) -> None:
     """Sort intentions by commodity/action while preserving the trader and month."""
+    # Act
     decisions = trader.decide(snapshot)
+    # Assert
     assert [(item.commodity, item.action) for item in decisions] == [
         (Commodity.SOYBEAN_MEAL, DecisionAction.OFFER_FOR_SALE),
         (Commodity.SOYBEAN_OIL, DecisionAction.OFFER_FOR_SALE),
@@ -167,11 +176,13 @@ def test_decision_attribution_and_order(
     ]
     assert all(item.agent is trader.identity for item in decisions)
     assert all(item.month == snapshot.month for item in decisions)
+    # Arrange
     reordered = MarketSnapshot(
         month=snapshot.month,
         prices=tuple(reversed(snapshot.prices)),
         inventories=tuple(reversed(snapshot.inventories)),
     )
+    # Act & Assert
     assert trader.decide(reordered) == decisions
 
 
@@ -180,6 +191,7 @@ def test_purchases_ignore_soybean_inventory(
     trader: Trader, snapshot: MarketSnapshot, stock: float
 ) -> None:
     """Treat purchases as demand even with no soybean inventory or known zero stock."""
+    # Arrange
     observed = MarketSnapshot(
         month=snapshot.month,
         prices=snapshot.prices,
@@ -192,16 +204,20 @@ def test_purchases_ignore_soybean_inventory(
             ),
         ),
     )
+    # Act & Assert
     assert trader.decide(observed) == trader.decide(snapshot)
 
 
 def test_zero_purchase_capacity(trader: Trader, snapshot: MarketSnapshot) -> None:
     """Omit soybean demand without suppressing positive product sale offers."""
+    # Arrange
     configured = Trader(
         identity=trader.identity,
         config=trader.config.model_copy(update={"maximum_monthly_purchase_tonnes": 0}),
     )
+    # Act
     decisions = configured.decide(snapshot)
+    # Assert
     assert len(decisions) == 2
     assert all(item.action is DecisionAction.OFFER_FOR_SALE for item in decisions)
 
@@ -211,6 +227,7 @@ def test_zero_product_inventory(
     trader: Trader, snapshot: MarketSnapshot, commodity: Commodity
 ) -> None:
     """Omit only a product with known zero regional stock, retaining other requests."""
+    # Arrange
     observed = MarketSnapshot(
         month=snapshot.month,
         prices=snapshot.prices,
@@ -221,7 +238,9 @@ def test_zero_product_inventory(
             for stock in snapshot.inventories
         ),
     )
+    # Act
     decisions = trader.decide(observed)
+    # Assert
     assert len(decisions) == 2
     assert all(item.commodity != commodity for item in decisions)
 
@@ -231,6 +250,7 @@ def test_fraction_endpoints(
     trader: Trader, snapshot: MarketSnapshot, fraction: float
 ) -> None:
     """Permit abstention, full purchase capacity, and full product stock offers."""
+    # Arrange
     configured = Trader(
         identity=trader.identity,
         config=TraderConfig.model_validate(
@@ -245,7 +265,9 @@ def test_fraction_endpoints(
             }
         ),
     )
+    # Act
     decisions = configured.decide(snapshot)
+    # Assert
     if fraction == 0:
         assert decisions == ()
     else:
@@ -275,6 +297,7 @@ def test_custom_response(
     oil_sale: float,
 ) -> None:
     """Use custom reference prices, thresholds, and response fractions."""
+    # Arrange
     configured = Trader(
         identity=trader.identity,
         config=TraderConfig(
@@ -299,6 +322,7 @@ def test_custom_response(
         (Commodity.SOYBEAN_OIL, oil),
     ):
         observed = _with_price(observed, commodity, price)
+    # Act & Assert
     assert {
         item.commodity: item.quantity_tonnes for item in configured.decide(observed)
     } == {
@@ -314,6 +338,7 @@ def test_missing_required_prices(
     trader: Trader, snapshot: MarketSnapshot, commodity: Commodity, inactive: bool
 ) -> None:
     """Require prices even with zero purchase capacity and known zero product stocks."""
+    # Arrange
     configured = Trader(
         identity=trader.identity,
         config=trader.config.model_copy(update={"maximum_monthly_purchase_tonnes": 0})
@@ -330,10 +355,12 @@ def test_missing_required_prices(
             for stock in snapshot.inventories
         ),
     )
+    # Act & Assert
     with pytest.raises(
         TraderDecisionError, match=f"missing global price for {commodity.value}"
     ) as error:
         configured.decide(observed)
+    # Assert
     assert trader.identity.agent_id in str(error.value)
     assert snapshot.month.isoformat() in str(error.value)
 
@@ -344,6 +371,7 @@ def test_missing_regional_product_inventory(
     trader: Trader, snapshot: MarketSnapshot, commodity: Commodity, inactive: bool
 ) -> None:
     """Require regional product stocks even during inactivity."""
+    # Arrange
     configured = Trader(
         identity=trader.identity,
         config=TraderConfig.model_validate(
@@ -367,10 +395,12 @@ def test_missing_regional_product_inventory(
             if not (stock.region == Region.BRAZIL and stock.commodity == commodity)
         ),
     )
+    # Act & Assert
     with pytest.raises(
         TraderDecisionError, match=f"missing {commodity.value} inventory"
     ) as error:
         configured.decide(observed)
+    # Assert
     assert trader.identity.agent_id in str(error.value)
     assert "brazil" in str(error.value)
     assert snapshot.month.isoformat() in str(error.value)
@@ -380,9 +410,12 @@ def test_deterministic_without_mutation(
     trader: Trader, snapshot: MarketSnapshot
 ) -> None:
     """Repeat intentions without reserving stocks or executing commodity transfers."""
+    # Arrange
     original_snapshot = snapshot.model_dump()
     original_config = trader.config.model_dump()
+    # Act
     decisions = trader.decide(snapshot)
+    # Assert
     assert trader.decide(snapshot) == decisions
     assert snapshot.model_dump() == original_snapshot
     assert trader.config.model_dump() == original_config
@@ -390,7 +423,9 @@ def test_deterministic_without_mutation(
 
 def test_agent_protocol(trader: Trader, snapshot: MarketSnapshot) -> None:
     """Use Trader structurally through Agent without requiring inheritance."""
+    # Arrange
     agent: Agent = trader
+    # Act & Assert
     assert agent.identity is trader.identity
     assert agent.decide(snapshot) == trader.decide(snapshot)
 
@@ -398,9 +433,11 @@ def test_agent_protocol(trader: Trader, snapshot: MarketSnapshot) -> None:
 @pytest.mark.parametrize("agent_type", [AgentType.PRODUCER, AgentType.CRUSHER])
 def test_rejects_nontrader_identity(trader: Trader, agent_type: AgentType) -> None:
     """Reject an incompatible role rather than rewriting its identity."""
+    # Arrange
     identity = AgentIdentity(
         agent_id="wrong-role", agent_type=agent_type, region=Region.BRAZIL
     )
+    # Act & Assert
     with pytest.raises(ValueError, match="agent_type='trader'"):
         Trader(identity=identity, config=trader.config)
 
@@ -408,5 +445,6 @@ def test_rejects_nontrader_identity(trader: Trader, agent_type: AgentType) -> No
 @pytest.mark.parametrize("field", ["identity", "config"])
 def test_stable_identity_and_config(trader: Trader, field: str) -> None:
     """Prevent replacing a trader's identity or validated configuration."""
+    # Act & Assert
     with pytest.raises(FrozenInstanceError):
         setattr(trader, field, getattr(trader, field))

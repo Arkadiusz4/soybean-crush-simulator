@@ -8,9 +8,11 @@ from soybean_sim.agents import CrusherConfig
 
 def test_defaults_and_required_inputs() -> None:
     """Require capacity and costs while retaining documented response defaults."""
+    # Act
     config = CrusherConfig(
         monthly_capacity_tonnes=1000, processing_cost_usd_per_tonne=0
     )
+    # Assert
     assert (config.meal_yield_fraction, config.oil_yield_fraction) == (0.8, 0.2)
     assert config.residual_yield_fraction == 0
     assert (
@@ -23,6 +25,7 @@ def test_defaults_and_required_inputs() -> None:
         config.medium_utilization_fraction,
         config.high_utilization_fraction,
     ) == (0.3, 0.6, 1)
+    # Act & Assert
     for field in ("monthly_capacity_tonnes", "processing_cost_usd_per_tonne"):
         payload = config.model_dump()
         del payload[field]
@@ -51,6 +54,7 @@ def test_defaults_and_required_inputs() -> None:
 )
 def test_finite_numeric_fields(field: str, value: Any) -> None:
     """Require finite known numbers without accepting strings or booleans."""
+    # Act & Assert
     with pytest.raises(ValidationError, match=field):
         CrusherConfig.model_validate(
             {
@@ -74,6 +78,7 @@ def test_finite_numeric_fields(field: str, value: Any) -> None:
 )
 def test_capacity_cost_and_yield_bounds(field: str, value: float) -> None:
     """Reject nonpositive capacity and negative costs or yields."""
+    # Act & Assert
     with pytest.raises(ValidationError, match=field):
         CrusherConfig.model_validate(
             {
@@ -89,6 +94,7 @@ def test_capacity_cost_and_yield_bounds(field: str, value: float) -> None:
 )
 def test_yields_must_sum_to_one(meal: float, oil: float) -> None:
     """Reject material shortages or excesses in the simplified two-product yields."""
+    # Act & Assert
     with pytest.raises(ValidationError, match="yield fractions must sum to 1"):
         CrusherConfig(
             monthly_capacity_tonnes=1000,
@@ -103,12 +109,14 @@ def test_yields_must_sum_to_one(meal: float, oil: float) -> None:
 )
 def test_yield_endpoints_and_tolerance(meal: float, oil: float) -> None:
     """Accept nonnegative endpoints and sum differences within absolute tolerance."""
+    # Act
     config = CrusherConfig(
         monthly_capacity_tonnes=1000,
         processing_cost_usd_per_tonne=10,
         meal_yield_fraction=meal,
         oil_yield_fraction=oil,
     )
+    # Assert
     assert config.meal_yield_fraction == meal
     assert config.oil_yield_fraction == oil
 
@@ -123,6 +131,7 @@ def test_yield_endpoints_and_tolerance(meal: float, oil: float) -> None:
 )
 def test_strict_threshold_order(changes: dict[str, float]) -> None:
     """Reject equal or decreasing boundaries between margin bands."""
+    # Act & Assert
     with pytest.raises(
         ValidationError, match="margin thresholds must be strictly increasing"
     ):
@@ -146,6 +155,7 @@ def test_strict_threshold_order(changes: dict[str, float]) -> None:
 @pytest.mark.parametrize("value", [-0.1, 1.1])
 def test_utilization_bounds(field: str, value: float) -> None:
     """Reject requested capacity fractions outside the inclusive unit interval."""
+    # Act & Assert
     with pytest.raises(ValidationError, match=field):
         CrusherConfig.model_validate(
             {
@@ -159,6 +169,7 @@ def test_utilization_bounds(field: str, value: float) -> None:
 @pytest.mark.parametrize(("low", "medium", "high"), [(0.7, 0.6, 1), (0.3, 0.9, 0.8)])
 def test_utilization_order(low: float, medium: float, high: float) -> None:
     """Reject falling utilization as the net margin enters a higher band."""
+    # Act & Assert
     with pytest.raises(
         ValidationError, match="utilization fractions must be nondecreasing"
     ):
@@ -173,9 +184,11 @@ def test_utilization_order(low: float, medium: float, high: float) -> None:
 
 def test_frozen_config_and_serialization() -> None:
     """Round-trip settings while rejecting mutation and speculative extra fields."""
+    # Arrange
     config = CrusherConfig(
         monthly_capacity_tonnes=1000, processing_cost_usd_per_tonne=10
     )
+    # Act & Assert
     assert CrusherConfig.model_validate_json(config.model_dump_json()) == config
     with pytest.raises(ValidationError, match="frozen_instance"):
         config.monthly_capacity_tonnes = 500

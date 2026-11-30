@@ -56,6 +56,7 @@ def test_dynamic_prices_follow_actual_activity_across_year_boundary() -> None:
     Returns:
         None: Confirms exact histories, immutable inputs, and deterministic feedback.
     """
+    # Arrange
     december, january = date(2023, 12, 1), date(2024, 1, 1)
     global_prices = {
         Commodity.SOYBEANS: 250,
@@ -136,6 +137,7 @@ def test_dynamic_prices_follow_actual_activity_across_year_boundary() -> None:
         config.model_dump_json(),
         dynamics.model_dump_json(),
     )
+    # Act
     result = run_simulation(
         initial,
         agents,
@@ -145,6 +147,7 @@ def test_dynamic_prices_follow_actual_activity_across_year_boundary() -> None:
         regional_prices=iter(baselines),
         price_dynamics_config=dynamics,
     )
+    # Assert
     assert [monthly.month for monthly in result.monthly_results] == [december, january]
     for observer in observers:
         expected_values = (
@@ -255,9 +258,12 @@ def test_three_month_market_feedback_is_deterministic_and_immutable(
     Returns:
         None: Confirms actual trade feedback, next-month timing, and immutable inputs.
     """
+    # Arrange
     case = market_smoke.create_market()
     original = market_smoke.fingerprint_inputs(case)
+    # Act
     result = market_smoke.run_market(case)
+    # Assert
     market_smoke.check_history(case, result)
     market_smoke.check_pressures(result)
     market_smoke.check_prices(result)
@@ -282,7 +288,9 @@ def test_zero_activity_and_minimum_price_floor_policy(
     Returns:
         None: Confirms no physical activity and independently expected price values.
     """
+    # Arrange
     case = market_smoke.create_market()
+    # Act
     result = run_simulation(
         case.state,
         [],
@@ -293,6 +301,7 @@ def test_zero_activity_and_minimum_price_floor_policy(
             minimum_price_usd_per_tonne=price_floor
         ),
     )
+    # Assert
     market_smoke.check_accounting(result, {})
     for index, monthly in enumerate(result.monthly_results):
         assert (
@@ -337,6 +346,7 @@ def test_multiple_stock_limited_crushers_preserve_pressure_and_accounting(
     Returns:
         None: Confirms partial execution, configured outputs, and inactive next month.
     """
+    # Arrange
     case = market_smoke.create_market()
     state = MarketState.from_snapshot(
         case.state.snapshot.model_copy(
@@ -366,6 +376,7 @@ def test_multiple_stock_limited_crushers_preserve_pressure_and_accounting(
         for agent_id, meal_yield, oil_yield in (("a", 0.7, 0.3), ("b", 0.6, 0.4))
     )
     configs = {crusher.identity.agent_id: crusher.config for crusher in crushers}
+    # Act
     result = run_simulation(
         state,
         reversed(crushers),
@@ -374,6 +385,7 @@ def test_multiple_stock_limited_crushers_preserve_pressure_and_accounting(
         monthly_flows=(),
         price_dynamics_config=PriceDynamicsConfig(),
     )
+    # Assert
     first, second = result.monthly_results
     assert sum(item.quantity_tonnes for item in first.decisions) == 240
     assert [item.executed_tonnes for item in first.settlement_results] == [120, 30]
@@ -420,6 +432,7 @@ def test_invalid_complete_markets_fail_without_mutating_inputs(
     Returns:
         None: Confirms failure propagation without changing caller-owned inputs.
     """
+    # Arrange
     case = market_smoke.create_market()
     original = market_smoke.fingerprint_inputs(case)
     flows, prices, configs = (
@@ -455,6 +468,7 @@ def test_invalid_complete_markets_fail_without_mutating_inputs(
             agent_id: config.model_copy(update={"monthly_capacity_tonnes": 200})
             for agent_id, config in configs.items()
         }
+    # Act & Assert
     with pytest.raises(error, match=message):
         run_simulation(
             case.state,
@@ -483,8 +497,10 @@ def test_smoke_check_reports_failure_with_nonzero_status(
     Returns:
         None: Confirms failure status and descriptive error output.
     """
+    # Arrange
     case = market_smoke.create_market()
     invalid = replace(case, flows=(case.flows[0], case.flows[0]))
     monkeypatch.setattr(market_smoke, "create_market", lambda: invalid)
+    # Act & Assert
     assert market_smoke.main([]) == 1
     assert "Duplicate monthly flow" in capsys.readouterr().err

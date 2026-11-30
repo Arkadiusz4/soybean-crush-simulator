@@ -95,6 +95,7 @@ def test_public_exports() -> None:
     Returns:
         None: Confirms the function and error are public exports.
     """
+    # Act & Assert
     assert callable(calculate_market_pressures)
     assert issubclass(MarketPressureError, ValueError)
     assert {"calculate_market_pressures", "MarketPressureError"} <= set(market.__all__)
@@ -109,7 +110,9 @@ def test_zero_activity_covers_all_requested_markets(activity: dict[str, Any]) ->
     Returns:
         None: Confirms sorted zero signals and matching months.
     """
+    # Act
     result = calculate_market_pressures(**activity)
+    # Assert
     expected = {
         (region, commodity): (0, 0) for region, commodity in product(Region, Commodity)
     }
@@ -148,10 +151,13 @@ def test_physical_flow_policy(
     Returns:
         None: Confirms physical contributions and excluded reference supply.
     """
+    # Arrange
     activity["flows"] = [
         flow.model_copy(update={"commodity": commodity, "flow_type": flow_type})
     ]
+    # Act
     result = _signals(calculate_market_pressures(**activity))
+    # Assert
     assert result.pop((Region.BRAZIL, commodity)) == expected
     assert all(value == (0, 0) for value in result.values())
 
@@ -165,12 +171,15 @@ def test_crushing_uses_actual_inputs_and_outputs(activity: dict[str, Any]) -> No
     Returns:
         None: Confirms input demand and independently reported product supply.
     """
+    # Arrange
     activity["crushed_soybeans_tonnes"] = {Region.BRAZIL: 1000}
     activity["crushing_outputs_tonnes"] = {
         (Region.BRAZIL, Commodity.SOYBEAN_MEAL): 725,
         (Region.BRAZIL, Commodity.SOYBEAN_OIL): 175,
     }
+    # Act
     signals = _signals(calculate_market_pressures(**activity))
+    # Assert
     assert signals[Region.BRAZIL, Commodity.SOYBEANS] == (0, 1000)
     assert signals[Region.BRAZIL, Commodity.SOYBEAN_MEAL] == (725, 0)
     assert signals[Region.BRAZIL, Commodity.SOYBEAN_OIL] == (175, 0)
@@ -185,8 +194,10 @@ def test_missing_optional_outputs_are_not_inferred(activity: dict[str, Any]) -> 
     Returns:
         None: Confirms omitted records add no product supply.
     """
+    # Arrange
     activity["regions"] = [Region.BRAZIL]
     activity["crushed_soybeans_tonnes"] = {Region.BRAZIL: 100}
+    # Act & Assert
     assert _signals(calculate_market_pressures(**activity)) == {
         (Region.BRAZIL, Commodity.SOYBEANS): (0, 100),
         (Region.BRAZIL, Commodity.SOYBEAN_MEAL): (0, 0),
@@ -208,8 +219,11 @@ def test_trade_is_export_demand_and_import_supply(
     Returns:
         None: Confirms source demand and destination supply.
     """
+    # Arrange
     activity["trades"] = [trade.model_copy(update={"commodity": commodity})]
+    # Act
     result = _signals(calculate_market_pressures(**activity))
+    # Assert
     assert result.pop((Region.BRAZIL, commodity)) == (0, 20)
     assert result.pop((Region.EUROPEAN_UNION, commodity)) == (20, 0)
     assert all(value == (0, 0) for value in result.values())
@@ -227,6 +241,7 @@ def test_multiple_trades_accumulate(
     Returns:
         None: Confirms multiple sources contribute to one regional supply.
     """
+    # Arrange
     activity["trades"] = [
         trade,
         trade.model_copy(
@@ -237,7 +252,9 @@ def test_multiple_trades_accumulate(
             }
         ),
     ]
+    # Act
     signals = _signals(calculate_market_pressures(**activity))
+    # Assert
     assert signals[Region.EUROPEAN_UNION, Commodity.SOYBEANS] == (50, 0)
     assert signals[Region.BRAZIL, Commodity.SOYBEANS] == (0, 20)
     assert signals[Region.ARGENTINA, Commodity.SOYBEANS] == (0, 30)
@@ -256,6 +273,7 @@ def test_combined_activity_is_deterministic_and_immutable(
     Returns:
         None: Confirms accounting, ordering independence, and input immutability.
     """
+    # Arrange
     flows = [
         flow,
         flow.model_copy(
@@ -303,7 +321,9 @@ def test_combined_activity_is_deterministic_and_immutable(
     )
     original_flows = [item.model_dump_json() for item in flows]
     original_trades = [item.model_dump_json() for item in trades]
+    # Act
     result = calculate_market_pressures(**activity)
+    # Assert
     expected = {
         (region, commodity): (0, 0) for region, commodity in product(Region, Commodity)
     }
@@ -349,7 +369,9 @@ def test_pressures_drive_regional_price_updates(
     Returns:
         None: Confirms a regional demand surplus increases next-month prices.
     """
+    # Arrange
     activity.update(flows=[flow], crushed_soybeans_tonnes={Region.BRAZIL: 140})
+    # Act
     pressures = calculate_market_pressures(**activity)
     prices = [
         RegionalPrice(
@@ -361,6 +383,7 @@ def test_pressures_drive_regional_price_updates(
         for item in pressures
     ]
     updated = update_regional_prices(prices, pressures, config=PriceDynamicsConfig())
+    # Assert
     assert all(item.month == date(2025, 2, 1) for item in updated)
     for price in updated:
         expected = (
@@ -384,12 +407,15 @@ def test_reported_outputs_can_match_or_fall_below_input(
     Returns:
         None: Confirms valid input/output accounting.
     """
+    # Arrange
     activity["crushed_soybeans_tonnes"] = {Region.BRAZIL: quantity}
     activity["crushing_outputs_tonnes"] = {
         (Region.BRAZIL, Commodity.SOYBEAN_MEAL): quantity * 0.8,
         (Region.BRAZIL, Commodity.SOYBEAN_OIL): quantity * 0.2,
     }
+    # Act
     signals = _signals(calculate_market_pressures(**activity))
+    # Assert
     assert signals[Region.BRAZIL, Commodity.SOYBEANS] == (0, quantity)
 
 
@@ -417,10 +443,12 @@ def test_crushing_output_tolerance(
     Returns:
         None: Confirms mass checks use both relative and absolute tolerance.
     """
+    # Arrange
     activity["crushed_soybeans_tonnes"] = {Region.BRAZIL: input_tonnes}
     activity["crushing_outputs_tonnes"] = {
         (Region.BRAZIL, Commodity.SOYBEAN_MEAL): input_tonnes + excess
     }
+    # Act & Assert
     if accepted:
         assert _signals(calculate_market_pressures(**activity))[
             Region.BRAZIL, Commodity.SOYBEAN_MEAL
@@ -445,7 +473,9 @@ def test_invalid_month(activity: dict[str, Any], month: object) -> None:
     Returns:
         None: Confirms date validation uses the pressure domain error.
     """
+    # Arrange
     activity["month"] = month
+    # Act & Assert
     with pytest.raises(MarketPressureError, match="first day of a month"):
         calculate_market_pressures(**activity)
 
@@ -472,7 +502,9 @@ def test_invalid_requested_regions(activity: dict[str, Any], regions: object) ->
     Returns:
         None: Confirms requested-region validation.
     """
+    # Arrange
     activity["regions"] = regions
+    # Act & Assert
     with pytest.raises(MarketPressureError, match="region"):
         calculate_market_pressures(**activity)
 
@@ -494,6 +526,7 @@ def test_activity_outside_requested_regions_is_rejected(
     Returns:
         None: Confirms unrequested activity is never silently ignored.
     """
+    # Arrange
     activity["regions"] = [Region.BRAZIL]
     if source == "reference_flow":
         activity["flows"] = [
@@ -521,6 +554,7 @@ def test_activity_outside_requested_regions_is_rejected(
         activity["crushing_outputs_tonnes"] = {
             (Region.UNITED_STATES, Commodity.SOYBEAN_MEAL): 0
         }
+    # Act & Assert
     with pytest.raises(MarketPressureError, match="outside requested regions"):
         calculate_market_pressures(**activity)
 
@@ -541,6 +575,7 @@ def test_duplicate_flow_keys(
     Returns:
         None: Confirms duplicates are invalid regardless of their quantities.
     """
+    # Arrange
     first = (
         flow.model_copy(update={"commodity": Commodity.SOYBEAN_MEAL})
         if reference
@@ -548,6 +583,7 @@ def test_duplicate_flow_keys(
     )
     second = first.model_copy(update={"quantity_tonnes": 101} if conflicting else {})
     activity["flows"] = [first, second]
+    # Act & Assert
     with pytest.raises(MarketPressureError, match="Duplicate flow"):
         calculate_market_pressures(**activity)
 
@@ -562,10 +598,12 @@ def test_duplicate_trades(activity: dict[str, Any], trade: TradeExecution) -> No
     Returns:
         None: Confirms repeated executions cannot double-count trade pressure.
     """
+    # Arrange
     activity["trades"] = [
         trade,
         trade.model_copy(update={"seller_agent_id": " seller-br "}),
     ]
+    # Act & Assert
     with pytest.raises(MarketPressureError, match="Duplicate trade"):
         calculate_market_pressures(**activity)
 
@@ -585,8 +623,10 @@ def test_activity_months_must_match(
     Returns:
         None: Confirms all records match the requested month.
     """
+    # Arrange
     record = flow if source == "flows" else trade
     activity[source] = [record.model_copy(update={"month": date(2025, 2, 1)})]
+    # Act & Assert
     with pytest.raises(MarketPressureError, match=r"month.*does not match"):
         calculate_market_pressures(**activity)
 
@@ -620,10 +660,12 @@ def test_nested_activity_is_revalidated(
     Returns:
         None: Confirms invalid records use the pressure error contract.
     """
+    # Arrange
     record = flow if source == "flows" else trade
     if source == "trades" and "region" in changes:
         changes = {"source_region": "unknown"}
     activity[source] = [record.model_copy(update=changes)]
+    # Act & Assert
     with pytest.raises(MarketPressureError, match="Invalid"):
         calculate_market_pressures(**activity)
 
@@ -640,9 +682,11 @@ def test_soybean_consumption_is_unsupported(
     Returns:
         None: Confirms unsupported consumption is rejected.
     """
+    # Arrange
     activity["flows"] = [
         flow.model_copy(update={"flow_type": MarketFlowType.CONSUMPTION})
     ]
+    # Act & Assert
     with pytest.raises(MarketPressureError, match="Unsupported soybean consumption"):
         calculate_market_pressures(**activity)
 
@@ -667,12 +711,14 @@ def test_invalid_crushing_quantities(
     Returns:
         None: Confirms negative, nonfinite, and coerced quantities are rejected.
     """
+    # Arrange
     key = (
         Region.BRAZIL
         if source == "crushed_soybeans_tonnes"
         else (Region.BRAZIL, Commodity.SOYBEAN_MEAL)
     )
     activity[source] = {key: quantity}
+    # Act & Assert
     with pytest.raises(MarketPressureError, match="Invalid quantity"):
         calculate_market_pressures(**activity)
 
@@ -698,7 +744,9 @@ def test_invalid_crushing_output_keys(activity: dict[str, Any], key: object) -> 
     Returns:
         None: Confirms malformed or unsupported keys are rejected even at zero.
     """
+    # Arrange
     activity["crushing_outputs_tonnes"] = {key: 0}
+    # Act & Assert
     with pytest.raises(MarketPressureError):
         calculate_market_pressures(**activity)
 
@@ -712,7 +760,9 @@ def test_invalid_crushing_input_region(activity: dict[str, Any]) -> None:
     Returns:
         None: Confirms invalid mapping regions are rejected.
     """
+    # Arrange
     activity["crushed_soybeans_tonnes"] = {"unknown": 0}
+    # Act & Assert
     with pytest.raises(MarketPressureError, match="Invalid activity region"):
         calculate_market_pressures(**activity)
 
@@ -730,7 +780,9 @@ def test_invalid_collections(activity: dict[str, Any], source: str) -> None:
     Returns:
         None: Confirms collection-type errors use the domain exception.
     """
+    # Arrange
     activity[source] = None
+    # Act & Assert
     with pytest.raises(MarketPressureError):
         calculate_market_pressures(**activity)
 
@@ -746,7 +798,9 @@ def test_wrong_activity_record_types(activity: dict[str, Any], source: str) -> N
     Returns:
         None: Confirms arbitrary dictionaries are rejected.
     """
+    # Arrange
     activity[source] = [{}]
+    # Act & Assert
     with pytest.raises(MarketPressureError, match="Expected"):
         calculate_market_pressures(**activity)
 
@@ -766,6 +820,7 @@ def test_overflow_is_rejected(
     Returns:
         None: Confirms totals fail before producing pressure records.
     """
+    # Arrange
     if side == "supply":
         activity["flows"] = [
             flow.model_copy(update={"quantity_tonnes": float_info.max})
@@ -790,6 +845,7 @@ def test_overflow_is_rejected(
             (Region.BRAZIL, Commodity.SOYBEAN_MEAL): float_info.max,
             (Region.BRAZIL, Commodity.SOYBEAN_OIL): float_info.max,
         }
+    # Act & Assert
     with pytest.raises(MarketPressureError, match="Quantity overflow"):
         calculate_market_pressures(**activity)
 
@@ -806,6 +862,7 @@ def test_stable_trade_summation(
     Returns:
         None: Confirms summation remains stable under every trade ordering.
     """
+    # Arrange
     trades = [
         trade.model_copy(
             update={"buyer_agent_id": f"buyer-{index}", "quantity_tonnes": quantity}
@@ -813,6 +870,7 @@ def test_stable_trade_summation(
         for index, quantity in enumerate((1e16, 1, 1, 1))
     ]
     expected = math.fsum(item.quantity_tonnes for item in trades)
+    # Act & Assert
     for ordered in permutations(trades):
         result = _signals(calculate_market_pressures(**dict(activity, trades=ordered)))
         assert result[Region.BRAZIL, Commodity.SOYBEANS] == (0, expected)

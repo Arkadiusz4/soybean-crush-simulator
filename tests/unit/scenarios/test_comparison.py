@@ -37,8 +37,10 @@ def test_paired_execution_and_exact_recorded_metrics(
     Returns:
         None: Confirms every requested metric with independent numeric expectations.
     """
+    # Act
     result = run_argentina_drought_comparison(**comparison_inputs)
     first, second = result.monthly_metrics()
+    # Assert
     assert result.baseline.initial_state == result.drought.initial_state
     assert [first.month, second.month] == [date(2025, 1, 1), date(2025, 2, 1)]
     crushing = dict(first.crushing_tonnes)
@@ -95,6 +97,7 @@ def test_generator_inputs_fresh_agents_and_baseline_immutability(
     Returns:
         None: Confirms independent agents, exact supply-only transformation, and purity.
     """
+    # Arrange
     original_factory = comparison_inputs["agent_factory"]
     batches: list[tuple[Agent, ...]] = []
 
@@ -122,6 +125,7 @@ def test_generator_inputs_fresh_agents_and_baseline_immutability(
             for config in comparison_inputs["crusher_configs"].values()
         ),
     )
+    # Act
     result = run_argentina_drought_comparison(
         **{
             **comparison_inputs,
@@ -130,6 +134,7 @@ def test_generator_inputs_fresh_agents_and_baseline_immutability(
             "regional_prices": iter(prices),
         }
     )
+    # Assert
     assert len(batches) == 2
     assert not {id(agent) for agent in batches[0]} & {id(agent) for agent in batches[1]}
     for base_month, dry_month in zip(
@@ -164,6 +169,7 @@ def test_zero_reduction_and_single_month(
     Returns:
         None: Confirms matching histories, exact zeros, and expected result counts.
     """
+    # Arrange & Act
     result = run_argentina_drought_comparison(
         **{
             **comparison_inputs,
@@ -172,6 +178,7 @@ def test_zero_reduction_and_single_month(
             "drought_config": ArgentinaDroughtConfig(production_reduction_fraction=0),
         }
     )
+    # Assert
     assert len(result.monthly_metrics()) == months
     assert result.baseline == result.drought
     for monthly in result.monthly_metrics():
@@ -192,7 +199,9 @@ def test_frozen_models_and_public_exports(comparison_inputs: dict[str, Any]) -> 
     Returns:
         None: Confirms stable API names, immutable nested values, and round trips.
     """
+    # Act
     result = run_argentina_drought_comparison(**comparison_inputs)
+    # Assert
     assert {
         "ScenarioComparison",
         "MetricComparison",
@@ -204,6 +213,7 @@ def test_frozen_models_and_public_exports(comparison_inputs: dict[str, Any]) -> 
     assert ScenarioComparison.model_validate_json(result.model_dump_json()) == result
     monthly = result.monthly_metrics()[0]
     assert type(monthly).model_validate_json(monthly.model_dump_json()) == monthly
+    # Act & Assert
     with pytest.raises(ValidationError, match="frozen_instance"):
         result.drought_config = ArgentinaDroughtConfig()
     with pytest.raises(ValidationError, match="frozen_instance"):
@@ -236,6 +246,7 @@ def test_incompatible_histories_are_rejected(
     Returns:
         None: Confirms descriptive scenario-domain validation at the public boundary.
     """
+    # Arrange
     result = run_argentina_drought_comparison(**comparison_inputs)
     drought = result.drought
     first, second = drought.monthly_results
@@ -312,6 +323,7 @@ def test_incompatible_histories_are_rejected(
             drought = drought.model_copy(
                 update={"monthly_results": (first.model_copy(update=changes), second)}
             )
+    # Act & Assert
     with pytest.raises(ScenarioError, match="Incompatible scenario comparison"):
         compare_simulation_results(
             result.baseline, drought, drought_config=result.drought_config
@@ -329,11 +341,14 @@ def test_reused_agents_and_different_strategies_are_rejected(
     Returns:
         None: Confirms identity, freshness, and strategy mismatches fail before runs.
     """
+    # Arrange
     agents = comparison_inputs["agent_factory"]()
+    # Act & Assert
     with pytest.raises(ScenarioError, match="fresh agent instances"):
         run_argentina_drought_comparison(
             **{**comparison_inputs, "agent_factory": lambda: agents}
         )
+    # Arrange
     first = Producer(
         AgentIdentity(
             agent_id="a", agent_type=AgentType.PRODUCER, region=Region.ARGENTINA
@@ -342,6 +357,7 @@ def test_reused_agents_and_different_strategies_are_rejected(
     )
     second = Producer(first.identity, ProducerConfig(reference_price_usd_per_tonne=300))
     batches = iter(((first,), (second,)))
+    # Act & Assert
     with pytest.raises(ScenarioError, match="strategy configurations differ"):
         run_argentina_drought_comparison(
             **{**comparison_inputs, "agent_factory": lambda: next(batches)}
@@ -364,6 +380,7 @@ def test_metric_validation_rejects_nonfinite_or_overflowing_values(
     Returns:
         None: Confirms strict metric validation and overflow protection.
     """
+    # Act & Assert
     with pytest.raises(ValidationError):
         MetricComparison(baseline=baseline, drought=drought)
     assert MetricComparison(baseline=0, drought=0).difference == 0
@@ -401,6 +418,7 @@ def test_protocol_agent_mutable_state_is_independent(
     Returns:
         None: Confirms exactly one call per month in separate mutable logs.
     """
+    # Arrange
     agents: list[_StatefulObserver] = []
 
     def create_observer() -> tuple[_StatefulObserver, ...]:
@@ -419,9 +437,11 @@ def test_protocol_agent_mutable_state_is_independent(
         agents.append(observer)
         return (observer,)
 
+    # Act
     run_argentina_drought_comparison(
         **{**comparison_inputs, "agent_factory": create_observer}
     )
+    # Assert
     assert len(agents) == 2
     assert agents[0].months == agents[1].months == [date(2025, 1, 1), date(2025, 2, 1)]
     assert agents[0].months is not agents[1].months
@@ -455,5 +475,6 @@ def test_invalid_paired_execution_inputs_are_clear(
     Returns:
         None: Confirms descriptive validation rather than opaque Python errors.
     """
+    # Act & Assert
     with pytest.raises(ScenarioError, match=message):
         run_argentina_drought_comparison(**{**comparison_inputs, field_name: value})

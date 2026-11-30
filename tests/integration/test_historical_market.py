@@ -20,7 +20,9 @@ def test_local_loaders_to_physical_history(
     historical_paths: tuple[Path, Path], historical_script: ModuleType
 ) -> None:
     """Use actual parsers, selection, allocation, agents, settlement, and accounting."""
+    # Act
     prepared = load_historical_market(*historical_paths)
+    # Assert
     assert prepared == load_historical_market(*historical_paths)
     assert len(prepared.balances) == 12
     assert len(prepared.reference_prices) == 3
@@ -38,15 +40,19 @@ def test_local_loaders_to_physical_history(
         if item.flow_type == MarketFlowType.SUPPLY
         and item.commodity == Commodity.SOYBEANS
     )
+    # Arrange
     before = prepared.model_dump_json()
     crushers, traders, pricing = historical_script.create_settings(prepared)
+    # Assert
     assert all(config.monthly_capacity_tonnes == 10 for config in crushers.values())
+    # Act
     result = run_historical_market(
         prepared,
         crusher_configs=crushers,
         trader_configs=traders,
         price_dynamics_config=pricing,
     )
+    # Assert
     assert len(result.monthly_results) == 12
     historical_script.check_accounting(
         result,
@@ -63,6 +69,7 @@ def test_historical_terminal_complete_runs(
     verbose: bool,
 ) -> None:
     """Distinguish complete file-backed runs from preflight clearance."""
+    # Arrange
     arguments = [
         "--usda-path",
         str(historical_paths[0]),
@@ -72,7 +79,9 @@ def test_historical_terminal_complete_runs(
     ]
     if verbose:
         arguments.append("--verbose")
+    # Act & Assert
     assert historical_script.main(arguments) == 0
+    # Assert
     output = capsys.readouterr().out
     assert "Data preparation: PASS" in output
     assert "Preflight: CLEAR" in output
@@ -91,6 +100,7 @@ def test_historical_terminal_reports_unmet_demand(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Report unmet demand when source consumption exceeds physical availability."""
+    # Arrange
     path = historical_paths[0]
     content = path.read_text().replace(
         "125,Domestic Consumption,08,(1000 MT),0.012",
@@ -98,6 +108,7 @@ def test_historical_terminal_reports_unmet_demand(
     )
     path.write_text(content)
 
+    # Act & Assert
     assert (
         historical_script.main(
             [
@@ -109,6 +120,7 @@ def test_historical_terminal_reports_unmet_demand(
         )
         == 0
     )
+    # Assert
     output = capsys.readouterr().out
     assert "Unmet" in output
     assert "Physical execution: PASS" in output
@@ -121,7 +133,9 @@ def test_missing_local_source_is_explicit(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Never replace a missing file with synthetic fallback observations."""
+    # Arrange
     missing = historical_paths[0].with_name("missing.csv")
+    # Act & Assert
     with pytest.raises(HistoricalMarketError, match=r"missing\.csv"):
         load_historical_market(missing, historical_paths[1])
     assert (
@@ -135,6 +149,7 @@ def test_missing_local_source_is_explicit(
         )
         == 1
     )
+    # Assert
     output = capsys.readouterr().out
     assert "missing.csv" in output
     assert "Overall: BLOCKED" in output
@@ -143,6 +158,7 @@ def test_missing_local_source_is_explicit(
 
 def test_unavailable_source_period(historical_paths: tuple[Path, Path]) -> None:
     """Fail selection rather than substituting a nearby reference observation."""
+    # Act & Assert
     with pytest.raises(HistoricalMarketError, match="price"):
         load_historical_market(
             *historical_paths,
@@ -157,6 +173,7 @@ def test_default_run_does_not_request_comparison(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Make the optional comparison status clear in the concise terminal report."""
+    # Act & Assert
     assert (
         historical_script.main(
             [
@@ -182,31 +199,41 @@ _WORLD_BANK = _RAW / "CMO-Historical-Data-Monthly.xlsx"
 )
 def test_optional_real_historical_preflight(historical_script: ModuleType) -> None:
     """Check real source coverage and feasibility when local files exist."""
+    # Act
     prepared = load_historical_market(_USDA, _WORLD_BANK, include_historical_trade=True)
+    # Assert
     assert len(prepared.balances) == len(Region) * len(Commodity)
     assert len(prepared.reference_prices) == len(Commodity)
     assert len(prepared.flows) == 240
     assert prepared.metadata.usda_sha256
     assert prepared.metadata.world_bank_sha256
+    # Arrange
     crushers, traders, pricing = historical_script.create_settings(prepared)
     annual_crush = {
         item.region: item.crush_tonnes
         for item in prepared.balances
         if item.commodity == Commodity.SOYBEANS
     }
+    # Assert
     assert all(
         config.monthly_capacity_tonnes == annual_crush[region] / 12
         for region, config in crushers.items()
     )
+    # Arrange
     settings = dict(
         crusher_configs=crushers, trader_configs=traders, price_dynamics_config=pricing
     )
+    # Act
     report = preflight_historical_market(prepared, **settings, calibration=True)
+    # Assert
     assert report.metadata == prepared.metadata
     assert report.warnings
     assert report.can_run
+    # Arrange
     original = prepared.model_dump_json()
+    # Act
     result = run_historical_market(prepared, **settings)
+    # Assert
     assert len(result.monthly_results) == 12
     assert result == run_historical_market(prepared, **settings)
     comparison = compare_historical_market(
@@ -225,10 +252,12 @@ def test_historical_regional_production_shock(
     historical_paths: tuple[Path, Path], historical_script: ModuleType
 ) -> None:
     """Apply a Brazil supply increase through the calibrated historical engine."""
+    # Arrange
     from soybean_sim.scenarios import ProductionShockConfig
 
     prepared = load_historical_market(*historical_paths)
     crushers, traders, pricing = historical_script.create_settings(prepared)
+    # Act
     result = run_historical_market(
         prepared,
         crusher_configs=crushers,
@@ -241,6 +270,7 @@ def test_historical_regional_production_shock(
             end_month=date(2025, 3, 1),
         ),
     )
+    # Assert
     march = result.monthly_results[2]
     flow = next(
         item
@@ -259,6 +289,7 @@ def test_historical_drought_single_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Run one calibrated shock with the original state and partial flows."""
+    # Arrange
     from soybean_sim.scenarios import _historical_market
 
     prepared = load_historical_market(*historical_paths)
@@ -272,6 +303,7 @@ def test_historical_drought_single_run(
         return run(*args, **kwargs)
 
     monkeypatch.setattr(_historical_market, "run_simulation", recording_run)
+    # Act
     result = run_historical_market(
         prepared,
         crusher_configs=crushers,
@@ -283,6 +315,7 @@ def test_historical_drought_single_run(
             end_month=date(2025, 3, 1),
         ),
     )
+    # Assert
     assert len(calls) == 1 and calls[0]["demand_aware_consumption"] is True
     assert result.initial_state == prepared.state and len(result.monthly_results) == 12
     for month in result.monthly_results:
@@ -298,11 +331,13 @@ def test_historical_regional_shock_comparison(
     historical_script: ModuleType,
 ) -> None:
     """Keep calibrated demand-aware settlement when comparing a regional increase."""
+    # Arrange
     from soybean_sim.scenarios import ProductionShockConfig
 
     prepared = load_historical_market(*historical_paths)
     crushers, traders, pricing = historical_script.create_settings(prepared)
     before = prepared.model_dump_json()
+    # Act
     comparison = compare_historical_market(
         prepared,
         crusher_configs=crushers,
@@ -312,6 +347,7 @@ def test_historical_regional_shock_comparison(
             region=Region.BRAZIL, percentage_change=20
         ),
     )
+    # Assert
     assert (
         comparison.baseline.initial_state
         == comparison.drought.initial_state
@@ -330,6 +366,7 @@ def test_historical_brazil_shock_records_real_flows(
     historical_paths: tuple[Path, Path], historical_script: ModuleType, change: int
 ) -> None:
     """Run calibrated baseline and shock while preserving all unrelated inputs."""
+    # Arrange
     from soybean_sim.scenarios import ProductionShockConfig
 
     prepared = load_historical_market(*historical_paths)
@@ -337,6 +374,7 @@ def test_historical_brazil_shock_records_real_flows(
     args = dict(
         crusher_configs=crushers, trader_configs=traders, price_dynamics_config=pricing
     )
+    # Act
     baseline = run_historical_market(prepared, **args)
     modified = run_historical_market(
         prepared,
@@ -348,6 +386,7 @@ def test_historical_brazil_shock_records_real_flows(
             end_month=date(2025, 5, 1),
         ),
     )
+    # Assert
     assert baseline.initial_state == modified.initial_state == prepared.state
     for before, after in zip(
         baseline.monthly_results, modified.monthly_results, strict=True
@@ -372,10 +411,12 @@ def test_historical_consumption_shock_records_unmet_demand(
     historical_paths: tuple[Path, Path], historical_script: ModuleType
 ) -> None:
     """Keep shocked requested demand and record the physically unmet portion."""
+    # Arrange
     from soybean_sim.scenarios import ConsumptionShockConfig
 
     prepared = load_historical_market(*historical_paths)
     crushers, traders, pricing = historical_script.create_settings(prepared)
+    # Act
     comparison = compare_historical_market(
         prepared,
         crusher_configs=crushers,
@@ -387,6 +428,7 @@ def test_historical_consumption_shock_records_unmet_demand(
             percentage_change=1000,
         ),
     )
+    # Assert
     records = [
         item
         for month in comparison.drought.monthly_results
@@ -409,6 +451,7 @@ def test_historical_crusher_parameter_execution(
     historical_script: ModuleType,
 ) -> None:
     """Preserve calibrated yields and demand accounting in single and paired runs."""
+    # Arrange
     from soybean_sim.scenarios import CrusherParameterShockConfig
 
     prepared = load_historical_market(*historical_paths)
@@ -416,6 +459,7 @@ def test_historical_crusher_parameter_execution(
     shock = CrusherParameterShockConfig(
         region=Region.EUROPEAN_UNION, capacity_change_percent=25
     )
+    # Act
     comparison = compare_historical_market(
         prepared,
         crusher_configs=crushers,
@@ -430,6 +474,7 @@ def test_historical_crusher_parameter_execution(
         price_dynamics_config=pricing,
         crusher_parameter_shock=shock,
     )
+    # Assert
     assert single == comparison.drought
     assert comparison.baseline.initial_state == single.initial_state == prepared.state
     assert all(

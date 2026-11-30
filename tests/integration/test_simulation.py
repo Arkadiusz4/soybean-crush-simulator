@@ -15,6 +15,7 @@ from soybean_sim.simulation import run_simulation
 
 def test_prepared_inputs_feed_monthly_engine() -> None:
     """Run prepared inputs while keeping annual production out of monthly supply."""
+    # Arrange
     month = date(2024, 1, 1)
     initial = build_simulation_input(
         balances=tuple(
@@ -68,12 +69,14 @@ def test_prepared_inputs_feed_monthly_engine() -> None:
             monthly_capacity_tonnes=4000, processing_cost_usd_per_tonne=10
         ),
     )
+    # Act
     result = run_simulation(
         state,
         [crusher],
         crusher_configs={crusher.identity.agent_id: crusher.config},
         months=3,
     )
+    # Assert
     assert result.final_state.snapshot.month == date(2024, 3, 1)
     assert {
         stock.commodity: stock.quantity_tonnes

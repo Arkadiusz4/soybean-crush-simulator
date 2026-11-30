@@ -130,6 +130,7 @@ def test_legacy_mode_and_empty_physical_mode_are_distinct(
     Returns:
         None: Confirms exact legacy compatibility and opt-in trade execution.
     """
+    # Arrange
     seller = _ScriptedAgent(
         AgentIdentity(
             agent_id="seller", agent_type=AgentType.PRODUCER, region=Region.BRAZIL
@@ -143,7 +144,9 @@ def test_legacy_mode_and_empty_physical_mode_are_distinct(
         ((DecisionAction.PURCHASE, Commodity.SOYBEANS, 50),),
     )
     agents = [seller, buyer]
+    # Act
     legacy = run_simulation(two_region_state, agents, crusher_configs={}, months=1)
+    # Assert
     assert legacy == run_simulation(
         two_region_state, agents, crusher_configs={}, months=1, monthly_flows=None
     )
@@ -156,9 +159,11 @@ def test_legacy_mode_and_empty_physical_mode_are_distinct(
         for item in monthly.settlement_results
     )
     assert legacy.final_state == two_region_state
+    # Act
     physical = run_simulation(
         two_region_state, agents, crusher_configs={}, months=1, monthly_flows=iter(())
     )
+    # Assert
     monthly = physical.monthly_results[0]
     assert monthly.physical_cycle
     assert monthly.market_flows == monthly.settlement_results == ()
@@ -183,6 +188,7 @@ def test_production_is_visible_in_regional_agent_observations(
     Returns:
         None: Confirms post-production observation and pre-production history boundary.
     """
+    # Arrange
     observer = _ScriptedAgent(
         AgentIdentity(
             agent_id="observer", agent_type=AgentType.TRADER, region=Region.BRAZIL
@@ -196,6 +202,7 @@ def test_production_is_visible_in_regional_agent_observations(
     )
     original_state = state.model_dump_json()
     original_flow = flow.model_dump_json()
+    # Act
     result = run_simulation(
         state,
         [observer],
@@ -204,6 +211,7 @@ def test_production_is_visible_in_regional_agent_observations(
         regional_prices=prices,
         monthly_flows=[flow],
     )
+    # Assert
     (observed,) = observer.observations
     assert (
         next(
@@ -249,6 +257,7 @@ def test_production_crushing_and_consumption_are_applied_once(
     Returns:
         None: Confirms exact end stocks and crushing-only settlement history.
     """
+    # Arrange
     records = [flow]
     for commodity, consumption in (
         (Commodity.SOYBEAN_MEAL, 3200),
@@ -266,9 +275,11 @@ def test_production_crushing_and_consumption_are_applied_once(
                 }
             )
         )
+    # Act
     result = run_simulation(
         state, agents, crusher_configs=configs, months=1, monthly_flows=records
     )
+    # Assert
     assert _stocks(result.final_state) == {
         (Region.BRAZIL, Commodity.SOYBEANS): 9000,
         (Region.BRAZIL, Commodity.SOYBEAN_MEAL): 0,
@@ -300,6 +311,7 @@ def test_partial_crushing_uses_executed_quantity(state: MarketState) -> None:
     Returns:
         None: Confirms products reflect actual processing rather than requested input.
     """
+    # Arrange
     crusher = _ScriptedAgent(
         AgentIdentity(
             agent_id="crusher", agent_type=AgentType.CRUSHER, region=Region.BRAZIL
@@ -309,6 +321,7 @@ def test_partial_crushing_uses_executed_quantity(state: MarketState) -> None:
     config = CrusherConfig(
         monthly_capacity_tonnes=20000, processing_cost_usd_per_tonne=10
     )
+    # Act
     result = run_simulation(
         state,
         [crusher],
@@ -316,6 +329,7 @@ def test_partial_crushing_uses_executed_quantity(state: MarketState) -> None:
         months=1,
         monthly_flows=[],
     )
+    # Assert
     (settlement,) = result.monthly_results[0].settlement_results
     assert settlement.requested_tonnes == 20000
     assert settlement.executed_tonnes == 10000
@@ -338,6 +352,7 @@ def test_months_without_flows_and_year_rollover(
     Returns:
         None: Confirms deterministic histories, constant prices, and input preservation.
     """
+    # Arrange
     observer = _ScriptedAgent(
         AgentIdentity(
             agent_id="observer", agent_type=AgentType.TRADER, region=Region.BRAZIL
@@ -357,6 +372,7 @@ def test_months_without_flows_and_year_rollover(
     regional = initialize_regional_prices(state.snapshot, [Region.BRAZIL])
     original_state = state.model_dump_json()
     original_flows = [item.model_dump_json() for item in records]
+    # Act
     result = run_simulation(
         state,
         [observer],
@@ -365,6 +381,7 @@ def test_months_without_flows_and_year_rollover(
         regional_prices=regional,
         monthly_flows=iter(records),
     )
+    # Assert
     assert [item.month for item in result.monthly_results] == [
         date(2023, 11, 1),
         date(2023, 12, 1),
@@ -424,6 +441,7 @@ def test_unmatched_intentions_do_not_change_inventory(state: MarketState) -> Non
     Returns:
         None: Confirms unmatched decisions have no inventory or settlement effects.
     """
+    # Arrange
     seller = _ScriptedAgent(
         AgentIdentity(
             agent_id="seller", agent_type=AgentType.TRADER, region=Region.BRAZIL
@@ -436,9 +454,11 @@ def test_unmatched_intentions_do_not_change_inventory(state: MarketState) -> Non
         ),
         ((DecisionAction.PURCHASE, Commodity.SOYBEANS, 100),),
     )
+    # Act
     result = run_simulation(
         state, [seller, buyer], crusher_configs={}, months=1, monthly_flows=[]
     )
+    # Assert
     monthly = result.monthly_results[0]
     assert len(monthly.decisions) == 2
     assert monthly.settlement_results == monthly.executed_trades == ()
@@ -461,6 +481,7 @@ def test_duplicate_flows_are_rejected_before_decisions(
     Returns:
         None: Confirms identical and conflicting duplicates both fail fast.
     """
+    # Arrange
     observer = _ScriptedAgent(
         AgentIdentity(
             agent_id="observer", agent_type=AgentType.TRADER, region=Region.BRAZIL
@@ -472,6 +493,7 @@ def test_duplicate_flows_are_rejected_before_decisions(
         else flow
     )
     second = first.model_copy(update={"quantity_tonnes": 1} if conflicting else {})
+    # Act & Assert
     with pytest.raises(SimulationError, match="Duplicate monthly flow"):
         run_simulation(
             state,
@@ -480,6 +502,7 @@ def test_duplicate_flows_are_rejected_before_decisions(
             months=2,
             monthly_flows=[first, second],
         )
+    # Assert
     assert observer.observations == []
 
 
@@ -516,12 +539,14 @@ def test_entire_flow_collection_is_validated_upfront(
     Returns:
         None: Confirms no agent observes a partial simulation.
     """
+    # Arrange
     observer = _ScriptedAgent(
         AgentIdentity(
             agent_id="observer", agent_type=AgentType.TRADER, region=Region.BRAZIL
         )
     )
     original = state.model_dump_json()
+    # Act & Assert
     with pytest.raises(SimulationError):
         run_simulation(
             state,
@@ -530,6 +555,7 @@ def test_entire_flow_collection_is_validated_upfront(
             months=3,
             monthly_flows=iter([flow, flow.model_copy(update=changes)]),
         )
+    # Assert
     assert observer.observations == []
     assert state.model_dump_json() == original
 
@@ -545,6 +571,7 @@ def test_invalid_flow_collection_types(state: MarketState, records: Any) -> None
     Returns:
         None: Confirms typed schedule validation uses SimulationError.
     """
+    # Act & Assert
     with pytest.raises(SimulationError, match="monthly_flows"):
         run_simulation(state, [], crusher_configs={}, months=1, monthly_flows=records)
 
@@ -561,6 +588,7 @@ def test_missing_flow_inventory_is_rejected_before_decisions(
     Returns:
         None: Confirms settlement cannot silently create missing inventories.
     """
+    # Arrange
     initial = MarketState.from_snapshot(
         MarketSnapshot(
             month=state.snapshot.month,
@@ -572,6 +600,7 @@ def test_missing_flow_inventory_is_rejected_before_decisions(
             ),
         )
     )
+    # Act & Assert
     with pytest.raises(SimulationError, match="not represented"):
         run_simulation(
             initial,
@@ -601,6 +630,7 @@ def test_consumption_shortage_propagates_without_partial_results(
     Returns:
         None: Confirms unmet consumption propagates the settlement domain error.
     """
+    # Arrange
     consumption = flow.model_copy(
         update={
             "commodity": Commodity.SOYBEAN_MEAL,
@@ -609,6 +639,7 @@ def test_consumption_shortage_propagates_without_partial_results(
         }
     )
     original = state.model_dump_json()
+    # Act & Assert
     with pytest.raises(
         FlowSettlementError, match=r"Insufficient inventory.*brazil/soybean_meal"
     ):
@@ -619,4 +650,5 @@ def test_consumption_shortage_propagates_without_partial_results(
             months=1,
             monthly_flows=[consumption],
         )
+    # Assert
     assert state.model_dump_json() == original

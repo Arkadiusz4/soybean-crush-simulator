@@ -65,6 +65,7 @@ def test_two_region_physical_cycle() -> None:
     Returns:
         None: Confirms exact physical accounting, histories, and repeatability.
     """
+    # Arrange
     month = date(2023, 12, 1)
     global_values = {
         Commodity.SOYBEANS: 250,
@@ -167,6 +168,7 @@ def test_two_region_physical_cycle() -> None:
     original_state = state.model_dump_json()
     original_flows = [flow.model_dump_json() for flow in flows]
     original_prices = [price.model_dump_json() for price in regional]
+    # Act
     result = run_simulation(
         state,
         agents,
@@ -175,6 +177,7 @@ def test_two_region_physical_cycle() -> None:
         regional_prices=regional,
         monthly_flows=iter(flows),
     )
+    # Assert
     assert result.initial_state == state
     assert [item.month for item in result.monthly_results] == [month, date(2024, 1, 1)]
     for index, monthly in enumerate(result.monthly_results, start=1):
@@ -251,8 +254,11 @@ def test_three_month_accounting_with_all_concrete_agent_roles(
     Returns:
         None: Confirms actual trades, crushing, consumption, and reference exclusions.
     """
+    # Arrange
     case = market_smoke.create_market()
+    # Act
     result = market_smoke.run_market(case)
+    # Assert
     market_smoke.check_accounting(result, case.crusher_configs)
     expected_stocks = (
         (1075, 140, 110, 125, 80, 90),

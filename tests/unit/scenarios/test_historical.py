@@ -128,6 +128,7 @@ def test_exact_preparation_alignment_and_no_scaling(
     Returns:
         None: Confirms full coverage, exact allocation, and unadjusted stocks.
     """
+    # Act & Assert
     assert len(prepared.balances) == 12 and len(prepared.reference_prices) == 3
     assert len(prepared.flows) == 240
     assert prepared.metadata.marketing_year == "2024"
@@ -183,6 +184,7 @@ def test_missing_and_invalid_source_observations_block_preparation(
     Returns:
         None: Confirms inspectable blocking diagnostics with no prepared result.
     """
+    # Arrange
     arguments: dict[str, Any] = dict(
         marketing_year="2024",
         price_month=date(2025, 1, 1),
@@ -234,8 +236,10 @@ def test_missing_and_invalid_source_observations_block_preparation(
         arguments["price_month"] = arguments["start_month"] = date(2025, 2, 1)
     else:
         arguments["start_month"] = date(2025, 2, 1)
+    # Act & Assert
     with pytest.raises(HistoricalMarketError) as caught:
         prepare_historical_market(balances, prices, **arguments)
+    # Assert
     assert not caught.value.diagnostics.can_run
     assert caught.value.diagnostics.blocking_errors
 
@@ -267,6 +271,7 @@ def test_preflight_revalidates_and_protects_source_quantities(
     Returns:
         None: Confirms complete validation without repairing the mutated copy.
     """
+    # Arrange
     original = prepared.model_dump_json()
     if defect.startswith("flow"):
         flows = prepared.flows
@@ -319,6 +324,7 @@ def test_preflight_revalidates_and_protects_source_quantities(
         corrupted = prepared.model_copy(
             update={"metadata": prepared.metadata.model_copy(update={"months": ()})}
         )
+    # Act & Assert
     assert not preflight_historical_market(corrupted, **settings).can_run
     assert prepared.model_dump_json() == original
 
@@ -338,6 +344,7 @@ def test_capacity_bound_blocks_without_crediting_reference_production(
     Returns:
         None: Confirms month, region, commodity, demand, and shortage diagnostics.
     """
+    # Arrange
     records = tuple(
         item.model_copy(
             update={
@@ -358,7 +365,9 @@ def test_capacity_bound_blocks_without_crediting_reference_production(
         start_month=date(2025, 1, 1),
         months=12,
     )
+    # Act
     checked = preflight_historical_market(prepared, **settings)
+    # Assert
     assert not checked.can_run
     message = " ".join(checked.blocking_errors)
     for phrase in (
@@ -370,7 +379,9 @@ def test_capacity_bound_blocks_without_crediting_reference_production(
         "reference production",
     ):
         assert phrase in message
+    # Act
     result = run_historical_market(prepared, **settings)
+    # Assert
     oil = next(
         item
         for item in result.monthly_results[0].consumption_results
@@ -399,6 +410,7 @@ def test_agent_numeric_failure_retains_execution_context(
     Returns:
         None: Confirms a domain failure retains the active scenario and month.
     """
+    # Arrange
     references = tuple(
         item.model_copy(
             update={
@@ -421,6 +433,7 @@ def test_agent_numeric_failure_retains_execution_context(
         region: config.model_copy(update={"processing_cost_usd_per_tonne": 1e308})
         for region, config in settings["crusher_configs"].items()
     }
+    # Act & Assert
     assert preflight_historical_market(prepared, **settings).can_run
     with pytest.raises(
         HistoricalMarketError,
@@ -432,6 +445,7 @@ def test_agent_numeric_failure_retains_execution_context(
             )
         else:
             run_historical_market(prepared, **settings)
+    # Assert
     assert "margin" in str(caught.value).lower()
 
 
@@ -447,11 +461,14 @@ def test_budget_overflow_identifies_market_and_month(
     Returns:
         None: Confirms a quantitative blocker instead of a raw arithmetic failure.
     """
+    # Arrange
     settings["crusher_configs"] = {
         region: config.model_copy(update={"monthly_capacity_tonnes": 1e308})
         for region, config in settings["crusher_configs"].items()
     }
+    # Act
     report = preflight_historical_market(prepared, **settings)
+    # Assert
     assert not report.can_run
     message = " ".join(report.blocking_errors)
     assert "argentina/soybeans 2025-02-01" in message
@@ -474,6 +491,7 @@ def test_calibration_records_shortage_after_clear_preflight(
     Returns:
         None: Confirms unmet demand is retained and stock stays nonnegative.
     """
+    # Arrange
     annual = tuple(
         item.model_copy(update={"beginning_stocks_tonnes": 0})
         if item.commodity != Commodity.SOYBEANS
@@ -498,8 +516,11 @@ def test_calibration_records_shortage_after_clear_preflight(
         start_month=date(2025, 1, 1),
         months=1,
     )
+    # Act & Assert
     assert preflight_historical_market(prepared, **settings).can_run
+    # Act
     result = run_historical_market(prepared, **settings)
+    # Assert
     meal = next(
         item
         for item in result.monthly_results[0].consumption_results
@@ -524,18 +545,24 @@ def test_feasible_execution_and_drought_compatibility(
     Returns:
         None: Confirms deterministic histories and supply-only drought.
     """
+    # Arrange
     original = prepared.model_dump_json()
+    # Act & Assert
     assert preflight_historical_market(prepared, **settings).can_run
+    # Act
     result = run_historical_market(prepared, **settings)
+    # Assert
     assert len(result.monthly_results) == 12
     assert all(
         month.physical_cycle and month.regional_prices and month.market_pressures
         for month in result.monthly_results
     )
     assert result == run_historical_market(prepared, **settings)
+    # Act
     comparison = compare_historical_market(
         prepared, **settings, drought_config=ArgentinaDroughtConfig()
     )
+    # Assert
     assert comparison.baseline == result
     assert (
         comparison.baseline.initial_state
@@ -565,6 +592,7 @@ def test_drought_records_unmet_demand_after_a_feasible_baseline(
     Returns:
         None: Confirms the paired result records drought-specific unmet demand.
     """
+    # Arrange
     records = tuple(
         item.model_copy(
             update={
@@ -597,10 +625,13 @@ def test_drought_records_unmet_demand_after_a_feasible_baseline(
         start_month=date(2025, 1, 1),
         months=1,
     )
+    # Act & Assert
     assert run_historical_market(prepared, **settings).monthly_results
+    # Act
     comparison = compare_historical_market(
         prepared, **settings, drought_config=ArgentinaDroughtConfig()
     )
+    # Assert
     baseline = comparison.baseline.monthly_results[0].consumption_results
     drought = comparison.drought.monthly_results[0].consumption_results
     assert sum(item.unmet_tonnes for item in baseline) == 0
@@ -622,6 +653,7 @@ def test_preparation_is_order_independent_and_supports_explicit_weights(
     Returns:
         None: Confirms canonical order and custom weights without annual rescaling.
     """
+    # Act & Assert
     assert (
         prepare_historical_market(
             reversed(balances),
@@ -633,6 +665,7 @@ def test_preparation_is_order_independent_and_supports_explicit_weights(
         )
         == prepared
     )
+    # Act
     custom = prepare_historical_market(
         balances,
         prices,
@@ -642,6 +675,7 @@ def test_preparation_is_order_independent_and_supports_explicit_weights(
         months=1,
         flow_config=MonthlyFlowConfig(supply_weights=(1, *([0.0] * 11))),
     )
+    # Assert
     assert all(
         flow.quantity_tonnes == 1200
         for flow in custom.flows
@@ -685,10 +719,13 @@ def test_historical_capacity_uses_observed_crush_without_utilization_compensatio
     Returns:
         None: Confirms annual/12 capacity and unchanged economic heuristics.
     """
+    # Arrange
     before = throughput_prepared.model_dump_json()
+    # Act
     configs = calibrate_historical_crushers(
         throughput_prepared, processing_cost_usd_per_tonne=35
     )
+    # Assert
     assert list(configs) == sorted(Region)
     for index, region in enumerate(sorted(Region), 1):
         assert configs[region] == CrusherConfig(
@@ -715,6 +752,7 @@ def test_capacity_calibration_requires_positive_observed_crush(
     Returns:
         None: Confirms clear calibration diagnostics.
     """
+    # Arrange
     changed = throughput_prepared.model_copy(
         update={
             "balances": tuple(
@@ -725,6 +763,7 @@ def test_capacity_calibration_requires_positive_observed_crush(
             ),
         }
     )
+    # Act & Assert
     with pytest.raises(HistoricalMarketError, match="calibration blocked"):
         calibrate_historical_crushers(changed, processing_cost_usd_per_tonne=35)
 
@@ -740,6 +779,7 @@ def test_capacity_is_annualized_independently_of_requested_horizon(
     Returns:
         None: Confirms unchanged capacity for a one-month simulation.
     """
+    # Arrange
     short = prepare_historical_market(
         throughput_prepared.balances,
         throughput_prepared.reference_prices,
@@ -748,6 +788,7 @@ def test_capacity_is_annualized_independently_of_requested_horizon(
         start_month=date(2025, 1, 1),
         months=1,
     )
+    # Act & Assert
     assert calibrate_historical_crushers(
         short, processing_cost_usd_per_tonne=35
     ) == calibrate_historical_crushers(
@@ -773,6 +814,7 @@ def test_preflight_bounds_soybean_imports_and_their_processing_timing(
     Returns:
         None: Confirms purchases can support only later months' crushing bounds.
     """
+    # Arrange
     changes = {
         Commodity.SOYBEANS: {"production_tonnes": 0, "beginning_stocks_tonnes": 0},
         Commodity.SOYBEAN_MEAL: {
@@ -807,7 +849,9 @@ def test_preflight_bounds_soybean_imports_and_their_processing_timing(
         for region, config in settings["trader_configs"].items()
     }
     before = prepared.model_dump_json()
+    # Act
     report = preflight_historical_market(prepared, **settings)
+    # Assert
     assert report.can_run == bool(opening_meal)
     if not opening_meal:
         message = " ".join(report.blocking_errors)

@@ -116,12 +116,14 @@ def test_disabled_dynamics_preserves_existing_modes(
     Returns:
         None: Confirms constant observations, stock continuity, and empty pressure.
     """
+    # Arrange
     prices = (
         initialize_regional_prices(state.snapshot, [Region.BRAZIL])
         if regional
         else None
     )
     flows = () if physical else None
+    # Act
     result = run_simulation(
         state,
         [observer],
@@ -130,6 +132,7 @@ def test_disabled_dynamics_preserves_existing_modes(
         regional_prices=prices,
         monthly_flows=flows,
     )
+    # Assert
     assert result == run_simulation(
         state,
         [observer],
@@ -162,6 +165,7 @@ def test_dynamic_pricing_requires_physical_mode(
     Returns:
         None: Confirms a descriptive error and no calls.
     """
+    # Act & Assert
     with pytest.raises(SimulationError, match="requires monthly_flows"):
         run_simulation(
             state,
@@ -170,6 +174,7 @@ def test_dynamic_pricing_requires_physical_mode(
             months=1,
             price_dynamics_config=PriceDynamicsConfig(),
         )
+    # Assert
     assert observer.observations == []
 
 
@@ -185,6 +190,7 @@ def test_automatic_prices_cover_inactive_regions(
     Returns:
         None: Confirms full price/pressure coverage and unchanged zero-activity prices.
     """
+    # Act
     result = run_simulation(
         two_regions,
         [observer],
@@ -193,6 +199,7 @@ def test_automatic_prices_cover_inactive_regions(
         monthly_flows=iter(()),
         price_dynamics_config=PriceDynamicsConfig(),
     )
+    # Assert
     expected = initialize_regional_prices(
         two_regions.snapshot, [Region.BRAZIL, Region.UNITED_STATES]
     )
@@ -227,10 +234,12 @@ def test_explicit_baselines_are_not_overwritten(
     Returns:
         None: Confirms baseline values are used in the first and next month.
     """
+    # Arrange
     prices = tuple(
         price.model_copy(update={"price_usd_per_tonne": price.price_usd_per_tonne * 2})
         for price in initialize_regional_prices(state.snapshot, [Region.BRAZIL])
     )
+    # Act
     result = run_simulation(
         state,
         [observer],
@@ -240,6 +249,7 @@ def test_explicit_baselines_are_not_overwritten(
         monthly_flows=(),
         price_dynamics_config=PriceDynamicsConfig(),
     )
+    # Assert
     assert result.monthly_results[0].regional_prices == prices
     for snapshot in observer.observations:
         assert {
@@ -276,6 +286,7 @@ def test_invalid_dynamic_price_coverage_fails_before_decisions(
     Returns:
         None: Confirms domain errors without calls or partial history.
     """
+    # Arrange
     prices = initialize_regional_prices(
         two_regions.snapshot, [Region.BRAZIL, Region.UNITED_STATES]
     )
@@ -296,6 +307,7 @@ def test_invalid_dynamic_price_coverage_fails_before_decisions(
             "nonfinite": {"price_usd_per_tonne": math.nan},
         }
         prices = (prices[0].model_copy(update=changes[defect]), *prices[1:])
+    # Act & Assert
     with pytest.raises(RegionalPriceError):
         run_simulation(
             two_regions,
@@ -306,6 +318,7 @@ def test_invalid_dynamic_price_coverage_fails_before_decisions(
             monthly_flows=(),
             price_dynamics_config=PriceDynamicsConfig(),
         )
+    # Assert
     assert not observer.observations
 
 
@@ -326,6 +339,7 @@ def test_invalid_dynamics_settings_fail_before_decisions(
     Returns:
         None: Confirms a pricing-domain error before decisions.
     """
+    # Act & Assert
     with pytest.raises(PriceDynamicsError, match="config"):
         run_simulation(
             state,
@@ -335,6 +349,7 @@ def test_invalid_dynamics_settings_fail_before_decisions(
             monthly_flows=(),
             price_dynamics_config=config,
         )
+    # Assert
     assert not observer.observations
 
 
@@ -347,6 +362,7 @@ def test_executed_crushing_uses_each_crushers_yields(state: MarketState) -> None
     Returns:
         None: Confirms input/output pressure and next-month observation timing.
     """
+    # Arrange
     configs = {
         "a": CrusherConfig(
             monthly_capacity_tonnes=8000,
@@ -370,6 +386,7 @@ def test_executed_crushing_uses_each_crushers_yields(state: MarketState) -> None
         )
         for agent_id in configs
     )
+    # Act
     result = run_simulation(
         state,
         reversed(agents),
@@ -378,6 +395,7 @@ def test_executed_crushing_uses_each_crushers_yields(state: MarketState) -> None
         monthly_flows=(),
         price_dynamics_config=PriceDynamicsConfig(),
     )
+    # Assert
     first, second = result.monthly_results
     assert [item.executed_tonnes for item in first.settlement_results] == [8000, 2000]
     assert {
@@ -430,6 +448,7 @@ def test_external_flows_count_only_physical_supply_and_consumption(
     Returns:
         None: Confirms exact external signals and single-month result boundaries.
     """
+    # Arrange
     initial = MarketState.from_snapshot(
         state.snapshot.model_copy(
             update={
@@ -458,6 +477,7 @@ def test_external_flows_count_only_physical_supply_and_consumption(
             (Commodity.SOYBEAN_OIL, MarketFlowType.CONSUMPTION, 20),
         )
     )
+    # Act
     result = run_simulation(
         initial,
         [],
@@ -466,6 +486,7 @@ def test_external_flows_count_only_physical_supply_and_consumption(
         monthly_flows=reversed(flows),
         price_dynamics_config=PriceDynamicsConfig(),
     )
+    # Assert
     assert len(result.monthly_results) == 1
     (monthly,) = result.monthly_results
     assert result.final_state.snapshot.month == state.snapshot.month
@@ -497,6 +518,7 @@ def test_trades_use_executed_not_requested_quantities(two_regions: MarketState) 
     Returns:
         None: Confirms exact bilateral signals while unmatched demand is excluded.
     """
+    # Arrange
     seller = _RecordingAgent(
         AgentIdentity(
             agent_id="seller", agent_type=AgentType.PRODUCER, region=Region.BRAZIL
@@ -509,6 +531,7 @@ def test_trades_use_executed_not_requested_quantities(two_regions: MarketState) 
         ),
         ((DecisionAction.PURCHASE, Commodity.SOYBEANS, 1000),),
     )
+    # Act
     result = run_simulation(
         two_regions,
         [seller, buyer],
@@ -517,6 +540,7 @@ def test_trades_use_executed_not_requested_quantities(two_regions: MarketState) 
         monthly_flows=(),
         price_dynamics_config=PriceDynamicsConfig(),
     )
+    # Assert
     first, second = result.monthly_results
     assert [trade.quantity_tonnes for trade in first.executed_trades] == [70]
     assert {
@@ -544,6 +568,7 @@ def test_crushing_totals_use_stable_summation(state: MarketState) -> None:
     Returns:
         None: Confirms pressure uses stable sums for inputs and configured outputs.
     """
+    # Arrange
     initial = MarketState.from_snapshot(
         state.snapshot.model_copy(
             update={
@@ -572,6 +597,7 @@ def test_crushing_totals_use_stable_summation(state: MarketState) -> None:
         meal_yield_fraction=0.5,
         oil_yield_fraction=0.5,
     )
+    # Act
     result = run_simulation(
         initial,
         agents,
@@ -580,6 +606,7 @@ def test_crushing_totals_use_stable_summation(state: MarketState) -> None:
         monthly_flows=(),
         price_dynamics_config=PriceDynamicsConfig(),
     )
+    # Assert
     pressures = {
         item.commodity: item for item in result.monthly_results[0].market_pressures
     }
@@ -610,6 +637,7 @@ def test_final_month_records_pressure_without_calculating_unused_prices(
     Returns:
         None: Confirms final pressure, current prices, and exactly needed updates.
     """
+    # Arrange
     initial = MarketState.from_snapshot(
         state.snapshot.model_copy(
             update={
@@ -631,6 +659,7 @@ def test_final_month_records_pressure_without_calculating_unused_prices(
         )
         for index in range(months)
     )
+    # Act
     with patch(
         "soybean_sim.simulation._engine.update_regional_prices",
         wraps=update_regional_prices,
@@ -643,6 +672,7 @@ def test_final_month_records_pressure_without_calculating_unused_prices(
             monthly_flows=flows,
             price_dynamics_config=PriceDynamicsConfig(),
         )
+    # Assert
     assert updater.call_count == months - 1
     assert len(result.monthly_results) == months
     last = result.monthly_results[-1]
