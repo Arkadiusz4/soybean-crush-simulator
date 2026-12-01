@@ -14,6 +14,7 @@ from soybean_sim.scenarios import ProductionShockConfig, apply_production_shock
 )
 def test_region_and_period(region: Region, change: int, expected: float) -> None:
     """Change only soybean supply in the selected region and inclusive month."""
+    # Arrange
     march, april = date(2025, 3, 1), date(2025, 4, 1)
     flows = tuple(
         MarketFlow(
@@ -34,7 +35,9 @@ def test_region_and_period(region: Region, change: int, expected: float) -> None
     config = ProductionShockConfig(
         region=region, percentage_change=change, start_month=march, end_month=march
     )
+    # Act
     result = apply_production_shock(flows, config=config)
+    # Assert
     for flow in result:
         selected = (
             flow.month == march
@@ -50,12 +53,14 @@ def test_region_and_period(region: Region, change: int, expected: float) -> None
 @pytest.mark.parametrize("change", [-101, 1001, float("nan"), float("inf")])
 def test_invalid_change(change: float) -> None:
     """Reject non-finite and out-of-range percentages."""
+    # Act & Assert
     with pytest.raises(ValidationError):
         ProductionShockConfig(region=Region.BRAZIL, percentage_change=change)
 
 
 def test_invalid_dates() -> None:
     """Reject non-month boundaries and reversed intervals."""
+    # Act & Assert
     with pytest.raises(ValidationError):
         ProductionShockConfig(
             region=Region.BRAZIL, percentage_change=0, start_month=date(2025, 1, 2)

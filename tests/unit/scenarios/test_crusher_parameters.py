@@ -19,6 +19,7 @@ from soybean_sim.scenarios import (
 )
 def test_transformation(region: Region, capacity: float, cost: float) -> None:
     """Change only selected parameters and return independent validated models."""
+    # Arrange
     baseline = {
         item: CrusherConfig(
             monthly_capacity_tonnes=100, processing_cost_usd_per_tonne=10
@@ -31,7 +32,9 @@ def test_transformation(region: Region, capacity: float, cost: float) -> None:
         capacity_change_percent=capacity,
         processing_cost_change_percent=cost,
     )
+    # Act
     actual = apply_crusher_parameter_shock(baseline, config=shock)
+    # Assert
     assert actual[region].monthly_capacity_tonnes == pytest.approx(
         100 * (1 + capacity / 100)
     )
@@ -59,12 +62,14 @@ def test_transformation(region: Region, capacity: float, cost: float) -> None:
 )
 def test_invalid_values(values: dict) -> None:
     """Reject zero capacity and unsupported finite ranges."""
+    # Act & Assert
     with pytest.raises(ValidationError):
         CrusherParameterShockConfig(region=Region.BRAZIL, **values)
 
 
 def test_missing_region() -> None:
     """Do not invent a Crusher in a region absent from the baseline."""
+    # Act & Assert
     with pytest.raises(ValueError, match="No Crusher"):
         apply_crusher_parameter_shock(
             {}, config=CrusherParameterShockConfig(region=Region.BRAZIL)
@@ -73,6 +78,7 @@ def test_missing_region() -> None:
 
 def test_real_capacity_cost_and_limits() -> None:
     """Exercise capacity and profitability through the real engine."""
+    # Arrange
     case = create_demo()
 
     def run(capacity=0, cost=0, initial=case.state):
@@ -90,7 +96,9 @@ def test_real_capacity_cost_and_limits() -> None:
             price_dynamics_config=case.price_config,
         )
 
+    # Act
     increased = run(capacity=25)
+    # Assert
     assert sum(
         m.crushing_tonnes[0][1].drought for m in increased.monthly_metrics()
     ) > sum(m.crushing_tonnes[0][1].baseline for m in increased.monthly_metrics())
@@ -116,12 +124,14 @@ def test_real_capacity_cost_and_limits() -> None:
     assert after.keys() == before.keys()
     assert after[Commodity.SOYBEAN_MEAL] > before[Commodity.SOYBEAN_MEAL]
     assert after[Commodity.SOYBEAN_OIL] > before[Commodity.SOYBEAN_OIL]
+    # Arrange
     expensive_case = replace(
         case,
         crusher_config=case.crusher_config.model_copy(
             update={"processing_cost_usd_per_tonne": 1000.0}
         ),
     )
+    # Act
     stopped = run_production_shock_comparison(
         expensive_case.state,
         expensive_case.flows,
@@ -133,6 +143,7 @@ def test_real_capacity_cost_and_limits() -> None:
         crusher_configs={"crusher-ar": expensive_case.crusher_config},
         price_dynamics_config=case.price_config,
     )
+    # Assert
     assert stopped.monthly_metrics()[0].crushing_tonnes[0][1].baseline == 0
     assert stopped.monthly_metrics()[0].crushing_tonnes[0][1].drought > 0
     assert sum(m.crushing_tonnes[0][1].drought for m in stopped.monthly_metrics()) > 0
@@ -140,6 +151,7 @@ def test_real_capacity_cost_and_limits() -> None:
 
 def test_capacity_has_no_effect_without_soybeans() -> None:
     """An empty regional stock prevents processing at either capacity."""
+    # Arrange
     from soybean_sim.market import MarketState
 
     case = create_demo()
@@ -154,6 +166,7 @@ def test_capacity_has_no_effect_without_soybeans() -> None:
             )
         }
     )
+    # Act
     comparison = run_production_shock_comparison(
         MarketState.from_snapshot(snapshot),
         (),
@@ -165,13 +178,16 @@ def test_capacity_has_no_effect_without_soybeans() -> None:
         crusher_configs={"crusher-ar": case.crusher_config},
         price_dynamics_config=case.price_config,
     )
+    # Assert
     metric = comparison.monthly_metrics()[0].crushing_tonnes[0][1]
     assert metric.baseline == metric.drought == 0
 
 
 def test_comparison_requires_exact_parameter_change() -> None:
     """Reject an unrelated regional configuration change in imported metadata."""
+    # Arrange
     case = create_demo()
+    # Act
     comparison = run_production_shock_comparison(
         case.state,
         case.flows,
@@ -183,8 +199,11 @@ def test_comparison_requires_exact_parameter_change() -> None:
         crusher_configs={"crusher-ar": case.crusher_config},
         price_dynamics_config=case.price_config,
     )
+    # Assert
     assert type(comparison).model_validate(comparison.model_dump()) == comparison
+    # Arrange
     invalid = {Region.ARGENTINA: case.crusher_config}
+    # Act & Assert
     with pytest.raises(ValidationError, match="configurations do not match"):
         type(comparison)(
             baseline=comparison.baseline,

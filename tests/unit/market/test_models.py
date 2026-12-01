@@ -10,7 +10,9 @@ from soybean_sim.models import Commodity, MarketSnapshot
 
 def test_initial_state_reuses_snapshot_contract(state: MarketState) -> None:
     """Expose only monthly observations, preserving validated quantities and prices."""
+    # Act
     initial = MarketState.from_snapshot(state.snapshot)
+    # Assert
     assert initial.snapshot == state.snapshot
     assert isinstance(initial.snapshot, MarketSnapshot)
     assert initial.snapshot.month == date(2021, 1, 1)
@@ -20,6 +22,7 @@ def test_initial_state_reuses_snapshot_contract(state: MarketState) -> None:
 
 def test_state_is_frozen_and_serializable(state: MarketState) -> None:
     """Keep both state and its nested records immutable, with no annual flow fields."""
+    # Act & Assert
     assert MarketState.model_validate_json(state.model_dump_json()) == state
     with pytest.raises(ValidationError, match="frozen_instance"):
         state.snapshot = state.snapshot
@@ -34,6 +37,7 @@ def test_from_snapshot_revalidates_nested_observations(
     state: MarketState, defect: str
 ) -> None:
     """Revalidate copied snapshots, including their nested inventory quantities."""
+    # Arrange
     snapshot = state.snapshot
     changes = {
         "month": {"month": date(2021, 1, 2)},
@@ -47,6 +51,7 @@ def test_from_snapshot_revalidates_nested_observations(
             )
         },
     }
+    # Act & Assert
     with pytest.raises(ValidationError):
         MarketState.from_snapshot(snapshot.model_copy(update=changes[defect]))
 
@@ -58,6 +63,7 @@ def test_valid_crush_result(
     decision: AgentDecision, executed: float, unfulfilled: float
 ) -> None:
     """Describe partial, full, or zero execution of the original intention."""
+    # Act
     result = SettlementResult(
         decision=decision,
         requested_tonnes=6000,
@@ -65,9 +71,11 @@ def test_valid_crush_result(
         unfulfilled_tonnes=unfulfilled,
         outcome=SettlementOutcome.CRUSH_SETTLED,
     )
+    # Assert
     assert result.decision is decision
     assert result.requested_tonnes == result.executed_tonnes + result.unfulfilled_tonnes
     assert SettlementResult.model_validate_json(result.model_dump_json()) == result
+    # Act & Assert
     with pytest.raises(ValidationError, match="frozen_instance"):
         result.executed_tonnes = 1
 
@@ -80,6 +88,7 @@ def test_invalid_result_quantities(
     decision: AgentDecision, field: str, quantity: float
 ) -> None:
     """Reject negative and nonfinite accounting quantities."""
+    # Arrange
     payload = {
         "decision": decision,
         "requested_tonnes": 6000,
@@ -87,6 +96,7 @@ def test_invalid_result_quantities(
         "unfulfilled_tonnes": 6000,
         "outcome": SettlementOutcome.CRUSH_SETTLED,
     }
+    # Act & Assert
     with pytest.raises(ValidationError, match=field):
         SettlementResult.model_validate({**payload, field: quantity})
 
@@ -108,6 +118,7 @@ def test_result_accounting_invariants(
     message: str,
 ) -> None:
     """Enforce original request equality and prevent overexecution despite tolerance."""
+    # Act & Assert
     with pytest.raises(ValidationError, match=message):
         SettlementResult(
             decision=decision,
@@ -123,6 +134,7 @@ def test_result_quantity_tolerance(
     decision: AgentDecision, difference: float, valid: bool
 ) -> None:
     """Accept rounding-scale residuals while rejecting material accounting errors."""
+    # Arrange
     payload = {
         "decision": decision,
         "requested_tonnes": 6000,
@@ -130,6 +142,7 @@ def test_result_quantity_tolerance(
         "unfulfilled_tonnes": 5999 + difference,
         "outcome": SettlementOutcome.CRUSH_SETTLED,
     }
+    # Act & Assert
     if valid:
         assert SettlementResult.model_validate(payload).executed_tonnes == 1
     else:
@@ -145,12 +158,14 @@ def test_trades_cannot_be_reported_as_executed(
     decision: AgentDecision, action: DecisionAction, defect: str
 ) -> None:
     """Require deferred outcomes, zero execution, and exact unfulfilled requests."""
+    # Arrange
     intention = decision.model_copy(update={"action": action})
     changes = {
         "execution": {"executed_tonnes": 10, "unfulfilled_tonnes": 5990},
         "outcome": {"outcome": SettlementOutcome.CRUSH_SETTLED},
         "unfulfilled": {"unfulfilled_tonnes": 6000.000000001},
     }
+    # Act & Assert
     with pytest.raises(ValidationError, match="entirely unexecuted"):
         SettlementResult.model_validate(
             {
@@ -166,6 +181,7 @@ def test_trades_cannot_be_reported_as_executed(
 
 def test_crush_outcome_must_match_action(decision: AgentDecision) -> None:
     """Keep physical settlement distinct from deferred trade matching."""
+    # Act & Assert
     with pytest.raises(
         ValidationError, match="CRUSH results must have outcome crush_settled"
     ):

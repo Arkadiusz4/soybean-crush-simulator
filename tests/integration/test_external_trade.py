@@ -38,6 +38,7 @@ def test_imports_feed_crushing_and_exports_follow_consumption(
     market_smoke: ModuleType,
 ) -> None:
     """Conserve mass across boundary transfers, crushing, and consumption."""
+    # Arrange
     month = date(2025, 1, 1)
     state = MarketState.from_snapshot(
         MarketSnapshot(
@@ -110,7 +111,9 @@ def test_imports_feed_crushing_and_exports_follow_consumption(
         price_dynamics_config=PriceDynamicsConfig(),
     )
     before = state.model_dump_json()
+    # Act
     result = run_simulation(state, (crusher,), **options)
+    # Assert
     assert result == run_simulation(state, (crusher,), **options)
     assert state.model_dump_json() == before
     final = {
@@ -131,6 +134,7 @@ def test_imports_feed_crushing_and_exports_follow_consumption(
     assert pressures[Commodity.SOYBEAN_MEAL].supply_tonnes == 8
     assert pressures[Commodity.SOYBEAN_MEAL].demand_tonnes == 7
     market_smoke.check_accounting(result, {"crusher-ar": config})
+    # Act & Assert
     with pytest.raises(FlowSettlementError):
         run_simulation(state, (), **options)
     with pytest.raises(ExternalTradeError, match="export"):
@@ -151,6 +155,7 @@ def test_boundary_mode_does_not_duplicate_agent_matching(
     market_smoke: ModuleType,
 ) -> None:
     """Preserve ordinary matched trades while making boundary schedules exclusive."""
+    # Arrange
     case = market_smoke.create_market()
     options = dict(
         crusher_configs=case.crusher_configs,
@@ -159,14 +164,17 @@ def test_boundary_mode_does_not_duplicate_agent_matching(
         regional_prices=case.regional_prices,
         price_dynamics_config=case.price_config,
     )
+    # Act
     ordinary = run_simulation(case.state, case.agents, **options)
     boundary = run_simulation(
         case.state, case.agents, **options, external_trade_flows=()
     )
+    # Assert
     assert any(item.executed_trades for item in ordinary.monthly_results)
     assert all(not item.executed_trades for item in boundary.monthly_results)
     assert all(item.decisions for item in boundary.monthly_results)
     market_smoke.check_accounting(boundary, case.crusher_configs)
+    # Act & Assert
     with pytest.raises(SimulationError, match="physical mode"):
         run_simulation(
             case.state, (), crusher_configs={}, months=1, external_trade_flows=()
@@ -178,13 +186,16 @@ def test_historical_boundary_allocation_and_paired_accounting(
     historical_script: ModuleType,
 ) -> None:
     """Keep historical trade as reference data in reproducible calibration runs."""
+    # Arrange
     csv_path = historical_paths[0]
     csv_path.write_text(
         csv_path.read_text()
         .replace("057,Imports,08,(1000 MT),0", "057,Imports,08,(1000 MT),0.012")
         .replace("088,Exports,08,(1000 MT),0", "088,Exports,08,(1000 MT),0.006")
     )
+    # Act
     prepared = load_historical_market(*historical_paths, include_historical_trade=True)
+    # Assert
     assert len(prepared.external_trade_flows) == 288
     assert all(
         item.quantity_tonnes == (1 if item.is_import else 0.5)
@@ -194,16 +205,19 @@ def test_historical_boundary_allocation_and_paired_accounting(
         item.imports_tonnes == 12 and item.exports_tonnes == 6
         for item in prepared.balances
     )
+    # Arrange
     before = prepared.model_dump_json()
     crushers, traders, pricing = historical_script.create_settings(prepared)
     settings = dict(
         crusher_configs=crushers, trader_configs=traders, price_dynamics_config=pricing
     )
+    # Act
     assert preflight_historical_market(prepared, **settings).can_run
     result = run_historical_market(prepared, **settings)
     comparison = compare_historical_market(
         prepared, **settings, drought_config=ArgentinaDroughtConfig()
     )
+    # Assert
     assert len(result.monthly_results) == 12
     assert comparison.baseline == result
     for history in (comparison.baseline, comparison.drought):
@@ -219,6 +233,7 @@ def test_historical_boundary_allocation_and_paired_accounting(
     assert market.imports_tonnes.baseline == 0
     assert market.exports_tonnes.baseline == 0
     assert prepared.model_dump_json() == before
+    # Arrange
     changed = prepared.model_copy(
         update={
             "external_trade_flows": (
@@ -229,7 +244,9 @@ def test_historical_boundary_allocation_and_paired_accounting(
             )
         }
     )
+    # Act
     report = preflight_historical_market(changed, **settings)
+    # Assert
     assert not report.can_run and "annual allocation" in " ".join(
         report.blocking_errors
     )
@@ -237,11 +254,13 @@ def test_historical_boundary_allocation_and_paired_accounting(
 
 def test_missing_trade_is_not_zero(historical_paths: tuple[Path, Path]) -> None:
     """Reject missing annual trade when the physical schedule is requested."""
+    # Arrange
     csv_path = historical_paths[0]
     csv_path.write_text(
         csv_path.read_text().replace(
             "057,Imports,08,(1000 MT),0", "057,Imports,08,(1000 MT),"
         )
     )
+    # Act & Assert
     with pytest.raises(HistoricalMarketError, match="missing imports_tonnes"):
         load_historical_market(*historical_paths, include_historical_trade=True)

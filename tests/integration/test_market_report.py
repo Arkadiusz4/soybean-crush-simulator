@@ -22,10 +22,13 @@ def test_default_report_is_concise_and_sections_are_ordered(
     Returns:
         None: Confirms metadata, section order, totals, and seven completed checks.
     """
+    # Arrange
     monkeypatch.setenv("COLUMNS", "120")
+    # Act
     assert market_smoke.main([]) == 0
     captured = capsys.readouterr()
     output = captured.out
+    # Assert
     titles = (
         "Soybean Market Simulator — Milestone 3",
         "End-to-End Smoke Test",
@@ -74,9 +77,12 @@ def test_verbose_report_adds_separate_pressure_columns(
     Returns:
         None: Confirms supply, demand, and correctly signed net quantities.
     """
+    # Arrange
     monkeypatch.setenv("COLUMNS", "120")
+    # Act
     assert market_smoke.main(["--verbose"]) == 0
     output = capsys.readouterr().out
+    # Assert
     assert "Monthly Market Pressures" in output
     assert "Supply" in output and "Demand" in output
     assert "Net supply -" in output and "demand (t)" in output
@@ -106,13 +112,16 @@ def test_price_changes_use_first_and_last_observations(
     Returns:
         None: Confirms positive/negative changes and observed-month comparison labels.
     """
+    # Arrange
     case = market_smoke.create_market()
+    # Act
     result = market_smoke.run_market(case)
     output = StringIO()
     Console(file=output, width=120, color_system=None).print(
         market_smoke.report.regional_price_table(result)
     )
     text = output.getvalue()
+    # Assert
     assert re.search(
         r"Brazil\s+Soybean meal\s+300\.00\s+243\.00\s+-57\.00\s+-19\.00%", text
     )
@@ -139,11 +148,13 @@ def test_unchanged_price_direction_is_neutral(market_smoke: ModuleType) -> None:
     Returns:
         None: Confirms zero absolute/percentage changes with no red or green styling.
     """
+    # Arrange
     case = market_smoke.create_market()
     result = market_smoke.run_market(case)
     single_month = result.model_copy(
         update={"monthly_results": result.monthly_results[:1]}
     )
+    # Act
     output = StringIO()
     Console(
         file=output,
@@ -153,6 +164,7 @@ def test_unchanged_price_direction_is_neutral(market_smoke: ModuleType) -> None:
         no_color=False,
     ).print(market_smoke.report.regional_price_table(single_month))
     text = output.getvalue()
+    # Assert
     assert "+0.00%" in text
     assert "\x1b[31m" not in text and "\x1b[32m" not in text
 
@@ -168,7 +180,9 @@ def test_price_direction_colors_match_the_signed_change(
     Returns:
         None: Confirms increases are green and decreases red in a color terminal.
     """
+    # Arrange
     result = market_smoke.run_market(market_smoke.create_market())
+    # Act
     output = StringIO()
     Console(
         file=output,
@@ -177,6 +191,7 @@ def test_price_direction_colors_match_the_signed_change(
         color_system="standard",
         no_color=False,
     ).print(market_smoke.report.regional_price_table(result))
+    # Assert
     assert re.search(r"\x1b\[32m\s*\+132\.00", output.getvalue())
     assert re.search(r"\x1b\[31m\s*-57\.00", output.getvalue())
 
@@ -211,13 +226,16 @@ def test_validation_failures_name_the_stage_and_never_claim_overall_pass(
     Returns:
         None: Confirms literal error messages and an unambiguous overall failure.
     """
+    # Arrange
     monkeypatch.setattr(
         market_smoke,
         function,
         Mock(side_effect=AssertionError("Expected [value] differs")),
     )
+    # Act
     assert market_smoke.main([]) == 1
     captured = capsys.readouterr()
+    # Assert
     assert stage in captured.err
     assert "Expected [value] differs" in captured.err
     assert "Overall: FAIL" in captured.err
@@ -242,11 +260,13 @@ def test_programming_errors_are_not_swallowed(
     Returns:
         None: Confirms programming errors propagate instead of becoming validation rows.
     """
+    # Arrange
     monkeypatch.setattr(
         market_smoke,
         "create_market",
         Mock(side_effect=error("Unexpected implementation error")),
     )
+    # Act & Assert
     with pytest.raises(error, match="Unexpected implementation error"):
         market_smoke.main([])
 
@@ -266,14 +286,17 @@ def test_input_immutability_failure_is_not_reported_as_complete(
     Returns:
         None: Confirms completed checks cannot produce an overall PASS after mutation.
     """
+    # Arrange
     original = market_smoke.fingerprint_inputs(market_smoke.create_market())
     monkeypatch.setattr(
         market_smoke,
         "fingerprint_inputs",
         Mock(side_effect=[original, (*original, "changed")]),
     )
+    # Act
     assert market_smoke.main([]) == 1
     captured = capsys.readouterr()
+    # Assert
     assert "Input immutability" in captured.err
     assert "Simulation mutated inputs" in captured.err
     assert "Overall: FAIL" in captured.err

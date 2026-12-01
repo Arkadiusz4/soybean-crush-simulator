@@ -22,9 +22,12 @@ def test_twelve_month_drought_propagates_through_real_engine(
     Returns:
         None: Confirms controlled initial conditions and independently expected totals.
     """
+    # Arrange
     case = scenario_demo.create_demo()
     original = scenario_demo.fingerprint_inputs(case)
+    # Act
     comparison = scenario_demo.run_demo(case)
+    # Assert
     assert len(scenario_demo.validate_demo(case, comparison)) == 5
     metrics = comparison.monthly_metrics()
     assert len(metrics) == 12
@@ -90,8 +93,11 @@ def test_scenario_report_modes(
     Returns:
         None: Confirms labels, honest zero differences, trajectories, and PASS status.
     """
+    # Arrange
     monkeypatch.setenv("COLUMNS", "120")
+    # Act & Assert
     assert scenario_demo.main(["--verbose"] if verbose else []) == 0
+    # Assert
     captured = capsys.readouterr()
     text = captured.out
     for label in (
@@ -142,11 +148,14 @@ def test_zero_loss_demonstration_inputs_produce_equal_results(
     Returns:
         None: Confirms a twelve-month zero-loss control is exactly equivalent.
     """
+    # Arrange
     case = replace(
         scenario_demo.create_demo(),
         drought_config=ArgentinaDroughtConfig(production_reduction_fraction=0),
     )
+    # Act
     comparison = scenario_demo.run_demo(case)
+    # Assert
     assert comparison.baseline == comparison.drought
 
 
@@ -165,12 +174,15 @@ def test_scenario_script_returns_nonzero_on_domain_failure(
     Returns:
         None: Confirms nonzero status, readable stage context, and no overall PASS.
     """
+    # Arrange
     monkeypatch.setattr(
         scenario_demo,
         "run_demo",
         Mock(side_effect=ScenarioError("Invalid comparison inputs")),
     )
+    # Act & Assert
     assert scenario_demo.main([]) == 1
+    # Assert
     output = capsys.readouterr()
     assert "Invalid comparison inputs" in output.err
     assert "Scenario setup and execution" in output.err

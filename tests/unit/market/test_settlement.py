@@ -67,6 +67,7 @@ def test_explicit_processing_residual_conserves_input(
     Returns:
         None: Confirms product stocks plus residual account for every input tonne.
     """
+    # Arrange
     config = CrusherConfig(
         monthly_capacity_tonnes=6000,
         processing_cost_usd_per_tonne=0,
@@ -74,9 +75,11 @@ def test_explicit_processing_residual_conserves_input(
         oil_yield_fraction=0.20,
         residual_yield_fraction=0.04,
     )
+    # Act
     updated, (settled,) = settle_decisions(
         state, (decision,), crusher_configs={"crusher-b": config}
     )
+    # Assert
     stocks = {
         item.commodity: item.quantity_tonnes
         for item in updated.snapshot.inventories
@@ -96,6 +99,7 @@ def test_explicit_processing_residual_conserves_input(
 
 def test_public_exports() -> None:
     """Expose state, result, outcome, function, and domain exception through market."""
+    # Act & Assert
     assert MarketState is _models.MarketState
     assert SettlementResult is _models.SettlementResult
     assert SettlementOutcome is _models.SettlementOutcome
@@ -107,8 +111,11 @@ def test_crush_execution_and_mass_conservation(
     state: MarketState, decision: AgentDecision, configs: dict[str, CrusherConfig]
 ) -> None:
     """Convert soybean input while preserving stocks outside the crusher's region."""
+    # Arrange
     original = state.model_dump()
+    # Act
     updated, results = settle_decisions(state, [decision], crusher_configs=configs)
+    # Assert
     stocks = _quantities(updated)
     assert stocks[(Region.BRAZIL, Commodity.SOYBEANS)] == 4000
     assert stocks[(Region.BRAZIL, Commodity.SOYBEAN_MEAL)] == 4800
@@ -146,8 +153,11 @@ def test_insufficient_soybeans_partially_execute(
     state: MarketState, decision: AgentDecision, configs: dict[str, CrusherConfig]
 ) -> None:
     """Consume available soybeans and record the unfulfilled requested quantity."""
+    # Arrange
     request = decision.model_copy(update={"quantity_tonnes": 15000})
+    # Act
     updated, results = settle_decisions(state, [request], crusher_configs=configs)
+    # Assert
     assert results[0].requested_tonnes == 15000
     assert results[0].executed_tonnes == 10000
     assert results[0].unfulfilled_tonnes == 5000
@@ -165,6 +175,7 @@ def test_zero_request_or_stock(
     zero_request: bool,
 ) -> None:
     """Execute nothing for zero requested tonnes or known empty soybean stock."""
+    # Arrange
     source = (
         state
         if zero_request
@@ -173,7 +184,9 @@ def test_zero_request_or_stock(
     request = (
         decision.model_copy(update={"quantity_tonnes": 0}) if zero_request else decision
     )
+    # Act
     updated, results = settle_decisions(source, [request], crusher_configs=configs)
+    # Assert
     assert updated == source
     assert results[0].executed_tonnes == 0
     assert results[0].unfulfilled_tonnes == request.quantity_tonnes
@@ -183,6 +196,7 @@ def test_competing_crushers_are_order_independent(
     state: MarketState, decision: AgentDecision, configs: dict[str, CrusherConfig]
 ) -> None:
     """Allocate first to the lexically smaller ID and use each crusher's own yields."""
+    # Arrange
     first = decision.model_copy(
         update={
             "agent": AgentIdentity(
@@ -197,9 +211,11 @@ def test_competing_crushers_are_order_independent(
         meal_yield_fraction=0.5,
         oil_yield_fraction=0.5,
     )
+    # Act
     updated, results = settle_decisions(
         state, [decision, first], crusher_configs=configs
     )
+    # Assert
     assert settle_decisions(
         state, iter([first, decision]), crusher_configs=configs
     ) == (updated, results)
@@ -219,6 +235,7 @@ def test_regions_process_independently(
     state: MarketState, decision: AgentDecision, configs: dict[str, CrusherConfig]
 ) -> None:
     """Consume and produce stocks only in each requesting crusher's region."""
+    # Arrange
     us_request = decision.model_copy(
         update={
             "agent": AgentIdentity(
@@ -230,9 +247,11 @@ def test_regions_process_independently(
         }
     )
     configs["crusher-a"] = configs["crusher-b"]
+    # Act
     updated, results = settle_decisions(
         state, [decision, us_request], crusher_configs=configs
     )
+    # Assert
     assert [result.executed_tonnes for result in results] == [100, 6000]
     stocks = _quantities(updated)
     assert stocks[(Region.UNITED_STATES, Commodity.SOYBEANS)] == 0
@@ -247,8 +266,11 @@ def test_trading_is_entirely_deferred(
     state: MarketState, decision: AgentDecision, action: DecisionAction
 ) -> None:
     """Leave stocks unchanged and report the full trade intention as unfulfilled."""
+    # Arrange
     intention = decision.model_copy(update={"action": action})
+    # Act
     updated, results = settle_decisions(state, [intention], crusher_configs={})
+    # Assert
     assert updated == state
     assert results[0].executed_tonnes == 0
     assert results[0].unfulfilled_tonnes == intention.quantity_tonnes
@@ -259,6 +281,7 @@ def test_offers_do_not_reserve_crushing_stock(
     state: MarketState, decision: AgentDecision, configs: dict[str, CrusherConfig]
 ) -> None:
     """Do not treat a producer's offer as a sale or reservation before processing."""
+    # Arrange
     offer = decision.model_copy(
         update={
             "agent": AgentIdentity(
@@ -270,15 +293,18 @@ def test_offers_do_not_reserve_crushing_stock(
             "quantity_tonnes": 10000,
         }
     )
+    # Act
     updated, results = settle_decisions(
         state, [decision, offer], crusher_configs=configs
     )
+    # Assert
     assert [result.executed_tonnes for result in results] == [0, 6000]
     assert _quantities(updated)[(Region.BRAZIL, Commodity.SOYBEANS)] == 4000
 
 
 def test_missing_configuration(state: MarketState, decision: AgentDecision) -> None:
     """Identify the crusher whose processing parameters are unavailable."""
+    # Act & Assert
     with pytest.raises(
         SettlementError, match=r"Missing processing configuration.*crusher-b"
     ):
@@ -293,9 +319,11 @@ def test_invalid_processing_yields(
     meal_yield: float,
 ) -> None:
     """Revalidate copied configurations before consuming soybean stock."""
+    # Arrange
     configs["crusher-b"] = configs["crusher-b"].model_copy(
         update={"meal_yield_fraction": meal_yield}
     )
+    # Act & Assert
     with pytest.raises(
         SettlementError, match=r"crusher-b.*invalid processing configuration"
     ):
@@ -312,6 +340,7 @@ def test_missing_crushing_inventory(
     quantity: float,
 ) -> None:
     """Require explicit regional input and output records even for zero processing."""
+    # Arrange
     incomplete = MarketState.from_snapshot(
         MarketSnapshot(
             month=state.snapshot.month,
@@ -324,6 +353,7 @@ def test_missing_crushing_inventory(
         )
     )
     request = decision.model_copy(update={"quantity_tonnes": quantity})
+    # Act & Assert
     with pytest.raises(
         SettlementError, match=f"missing inventory for brazil/{commodity.value}"
     ):
@@ -338,9 +368,11 @@ def test_crush_requires_crusher_identity(
     agent_type: AgentType,
 ) -> None:
     """Reject physical processing attributed to another agent role."""
+    # Arrange
     request = decision.model_copy(
         update={"agent": decision.agent.model_copy(update={"agent_type": agent_type})}
     )
+    # Act & Assert
     with pytest.raises(SettlementError, match="must be a crusher"):
         settle_decisions(state, [request], crusher_configs=configs)
 
@@ -349,7 +381,9 @@ def test_decision_month_must_match(
     state: MarketState, decision: AgentDecision, configs: dict[str, CrusherConfig]
 ) -> None:
     """Reject otherwise valid decisions for another calendar month."""
+    # Arrange
     request = decision.model_copy(update={"month": date(2021, 2, 1)})
+    # Act & Assert
     with pytest.raises(SettlementError, match="does not match market month"):
         settle_decisions(state, [request], crusher_configs=configs)
 
@@ -370,7 +404,9 @@ def test_invalid_decisions_are_not_silently_ignored(
     changes: dict[str, object],
 ) -> None:
     """Report invalid copied decisions through the settlement domain error."""
+    # Arrange
     request = decision.model_copy(update=changes)
+    # Act & Assert
     with pytest.raises(SettlementError, match="Invalid decision"):
         settle_decisions(state, [request], crusher_configs=configs)
 
@@ -383,7 +419,9 @@ def test_duplicate_crush_requests_are_rejected(
     quantity: float,
 ) -> None:
     """Reject repeated crusher IDs, including identical request submissions."""
+    # Arrange
     duplicate = decision.model_copy(update={"quantity_tonnes": quantity})
+    # Act & Assert
     with pytest.raises(SettlementError, match=r"Duplicate CRUSH request.*crusher-b"):
         settle_decisions(state, [decision, duplicate], crusher_configs=configs)
 
@@ -398,12 +436,14 @@ def test_conflicting_identities_are_rejected(
     changes: dict[str, object],
 ) -> None:
     """Require one consistent identity for each agent ID across a settlement batch."""
+    # Arrange
     conflict = decision.model_copy(
         update={
             "agent": decision.agent.model_copy(update=changes),
             "action": DecisionAction.PURCHASE,
         }
     )
+    # Act & Assert
     with pytest.raises(SettlementError, match=r"Conflicting identities.*crusher-b"):
         settle_decisions(state, [decision, conflict], crusher_configs=configs)
 
@@ -412,12 +452,14 @@ def test_deferred_trades_still_require_known_regional_records(
     state: MarketState, decision: AgentDecision
 ) -> None:
     """Reject a reference to an unrepresented region even when trading is deferred."""
+    # Arrange
     request = decision.model_copy(
         update={
             "agent": decision.agent.model_copy(update={"region": Region.ARGENTINA}),
             "action": DecisionAction.PURCHASE,
         }
     )
+    # Act & Assert
     with pytest.raises(SettlementError, match="region argentina is not represented"):
         settle_decisions(state, [request], crusher_configs={})
 
@@ -426,6 +468,7 @@ def test_failed_batch_leaves_original_state_unchanged(
     state: MarketState, decision: AgentDecision, configs: dict[str, CrusherConfig]
 ) -> None:
     """Discard local processing if a later crusher's output would overflow."""
+    # Arrange
     source = _with_stocks(
         state,
         {
@@ -446,21 +489,27 @@ def test_failed_batch_leaves_original_state_unchanged(
     second = decision.model_copy(update={"quantity_tonnes": 1.7e308})
     configs["crusher-a"] = configs["crusher-b"]
     original = source.model_dump()
+    # Act & Assert
     with pytest.raises(SettlementError, match="resulting inventories must be finite"):
         settle_decisions(source, [second, first], crusher_configs=configs)
+    # Assert
     assert source.model_dump() == original
 
 
 def test_empty_batch(state: MarketState) -> None:
     """Preserve physical state and return no results when nothing is submitted."""
+    # Act
     updated, results = settle_decisions(state, iter(()), crusher_configs={})
+    # Assert
     assert updated == state
     assert results == ()
 
 
 def test_wrong_configuration_type(state: MarketState, decision: AgentDecision) -> None:
     """Reject parameter dictionaries at the typed configuration boundary."""
+    # Arrange
     configs: dict[str, Any] = {"crusher-b": {"meal_yield_fraction": 0.8}}
+    # Act & Assert
     with pytest.raises(SettlementError, match="expected a CrusherConfig"):
         settle_decisions(state, [decision], crusher_configs=configs)
 
@@ -469,6 +518,7 @@ def test_purchase_without_regional_soybean_stock(
     state: MarketState, decision: AgentDecision
 ) -> None:
     """Defer demand without requiring soybean ownership or a stock record."""
+    # Arrange
     source = MarketState.from_snapshot(
         MarketSnapshot(
             month=state.snapshot.month,
@@ -484,7 +534,9 @@ def test_purchase_without_regional_soybean_stock(
         )
     )
     intention = decision.model_copy(update={"action": DecisionAction.PURCHASE})
+    # Act
     updated, results = settle_decisions(source, [intention], crusher_configs={})
+    # Assert
     assert updated == source
     assert results[0].outcome is SettlementOutcome.TRADE_MATCHING_NOT_IMPLEMENTED
     assert results[0].unfulfilled_tonnes == intention.quantity_tonnes
@@ -494,6 +546,7 @@ def test_unrepresented_trade_commodity(
     state: MarketState, decision: AgentDecision
 ) -> None:
     """Reject commodities absent from both reference prices and regional stocks."""
+    # Arrange
     source = MarketState.from_snapshot(
         MarketSnapshot(
             month=state.snapshot.month,
@@ -515,6 +568,7 @@ def test_unrepresented_trade_commodity(
             "commodity": Commodity.SOYBEAN_OIL,
         }
     )
+    # Act & Assert
     with pytest.raises(
         SettlementError, match="commodity soybean_oil is not represented"
     ):
@@ -525,6 +579,7 @@ def test_fractional_stock_never_becomes_negative(
     state: MarketState, decision: AgentDecision, configs: dict[str, CrusherConfig]
 ) -> None:
     """Keep fractional stock exhaustion nonnegative despite rounding residuals."""
+    # Arrange
     source = _with_stocks(state, {(Region.BRAZIL, Commodity.SOYBEANS): 0.3})
     first = decision.model_copy(
         update={
@@ -534,9 +589,11 @@ def test_fractional_stock_never_becomes_negative(
     )
     second = decision.model_copy(update={"quantity_tonnes": 0.2})
     configs["crusher-a"] = configs["crusher-b"]
+    # Act
     updated, results = settle_decisions(
         source, [second, first], crusher_configs=configs
     )
+    # Assert
     stocks = _quantities(updated)
     assert stocks[(Region.BRAZIL, Commodity.SOYBEANS)] == 0
     assert all(quantity >= 0 for quantity in stocks.values())
@@ -551,6 +608,7 @@ def test_trader_can_submit_several_intentions(
     state: MarketState, decision: AgentDecision
 ) -> None:
     """Allow a consistent trader identity on multiple distinct deferred intentions."""
+    # Arrange
     identity = AgentIdentity(
         agent_id="trader-1", agent_type=AgentType.TRADER, region=Region.BRAZIL
     )
@@ -564,7 +622,9 @@ def test_trader_can_submit_several_intentions(
             "commodity": Commodity.SOYBEAN_MEAL,
         }
     )
+    # Act
     updated, results = settle_decisions(state, [purchase, sale], crusher_configs={})
+    # Assert
     assert updated == state
     assert [result.decision for result in results] == [sale, purchase]
     assert all(result.executed_tonnes == 0 for result in results)

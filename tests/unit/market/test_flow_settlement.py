@@ -66,6 +66,7 @@ def flow(state: MarketState) -> MarketFlow:
 
 def test_public_exports() -> None:
     """Expose physical flow settlement and its error through the market package."""
+    # Assert
     assert settle_monthly_flows is _flow_settlement.settle_monthly_flows
     assert FlowSettlementError is _flow_settlement.FlowSettlementError
     assert issubclass(FlowSettlementError, ValueError)
@@ -104,6 +105,7 @@ def test_accounting_policy_preserves_other_stocks_prices_and_month(
     change: float,
 ) -> None:
     """Apply only soybean supply and product consumption as physical changes."""
+    # Arrange
     record = flow.model_copy(
         update={
             "commodity": commodity,
@@ -114,7 +116,9 @@ def test_accounting_policy_preserves_other_stocks_prices_and_month(
     )
     original_state = state.model_dump_json()
     original_flow = record.model_dump_json()
+    # Act
     updated = settle_monthly_flows(state, [record])
+    # Assert
     expected = _stocks(state)
     expected[region, commodity] += change
     assert _stocks(updated) == expected
@@ -130,6 +134,7 @@ def test_reference_supply_does_not_offset_consumption(
     state: MarketState, flow: MarketFlow, commodity: Commodity
 ) -> None:
     """Subtract product consumption even when reference production is enormous."""
+    # Arrange
     reference = flow.model_copy(
         update={
             "region": Region.UNITED_STATES,
@@ -140,7 +145,9 @@ def test_reference_supply_does_not_offset_consumption(
     consumption = reference.model_copy(
         update={"flow_type": MarketFlowType.CONSUMPTION, "quantity_tonnes": 2}
     )
+    # Act
     updated = settle_monthly_flows(state, [reference, consumption])
+    # Assert
     assert (
         _stocks(updated)[Region.UNITED_STATES, commodity]
         == _stocks(state)[Region.UNITED_STATES, commodity] - 2
@@ -152,6 +159,7 @@ def test_reference_supply_cannot_fund_consumption(
     state: MarketState, flow: MarketFlow, commodity: Commodity
 ) -> None:
     """Reject shortages without using USDA product production as physical stock."""
+    # Arrange
     reference = flow.model_copy(
         update={"commodity": commodity, "quantity_tonnes": 5000}
     )
@@ -159,6 +167,7 @@ def test_reference_supply_cannot_fund_consumption(
         update={"flow_type": MarketFlowType.CONSUMPTION, "quantity_tonnes": 1}
     )
     original = state.model_dump_json()
+    # Act & Assert
     for ordered in permutations((reference, consumption)):
         with pytest.raises(FlowSettlementError, match="Insufficient inventory"):
             settle_monthly_flows(state, ordered)
@@ -169,6 +178,7 @@ def test_multiple_regions_and_commodities_are_order_independent(
     state: MarketState, flow: MarketFlow
 ) -> None:
     """Settle a mixed batch deterministically without mutating inputs."""
+    # Arrange
     records = [flow]
     records.extend(
         flow.model_copy(
@@ -198,7 +208,9 @@ def test_multiple_regions_and_commodities_are_order_independent(
             )
         }
     )
+    # Act
     result = settle_monthly_flows(state, records)
+    # Assert
     assert _stocks(result) == expected
     for ordered in permutations(records):
         assert settle_monthly_flows(unordered, iter(ordered)) == result
@@ -212,6 +224,7 @@ def test_generator_output_uses_the_explicit_accounting_policy(
     state: MarketState,
 ) -> None:
     """Keep generated meal/oil production as reference data while applying demand."""
+    # Arrange
     initial = _with_stocks(
         state,
         {
@@ -237,7 +250,9 @@ def test_generator_output_uses_the_explicit_accounting_policy(
         balances, month=initial.snapshot.month, config=MonthlyFlowConfig()
     )
     assert len(generated) == 5
+    # Act
     result = settle_monthly_flows(initial, generated)
+    # Assert
     assert _stocks(result)[Region.BRAZIL, Commodity.SOYBEANS] == 10100
     assert _stocks(result)[Region.BRAZIL, Commodity.SOYBEAN_MEAL] == 5
     assert _stocks(result)[Region.BRAZIL, Commodity.SOYBEAN_OIL] == 5
@@ -260,15 +275,19 @@ def test_zero_flows_are_valid_noops(
     flow_type: MarketFlowType,
 ) -> None:
     """Accept zero physical and reference flows without changing any quantities."""
+    # Arrange
     record = flow.model_copy(
         update={"commodity": commodity, "flow_type": flow_type, "quantity_tonnes": 0}
     )
+    # Act & Assert
     assert settle_monthly_flows(state, [record]) == state
 
 
 def test_empty_flows_return_a_new_equal_state(state: MarketState) -> None:
     """Validate the state and preserve its observations for an empty flow batch."""
+    # Act
     updated = settle_monthly_flows(state, iter(()))
+    # Assert
     assert updated == state
     assert updated is not state
 
@@ -278,9 +297,11 @@ def test_soybean_consumption_is_unsupported(
     state: MarketState, flow: MarketFlow, quantity: float
 ) -> None:
     """Leave all soybean consumption to crushing, including zero-quantity records."""
+    # Arrange
     invalid = flow.model_copy(
         update={"flow_type": MarketFlowType.CONSUMPTION, "quantity_tonnes": quantity}
     )
+    # Act & Assert
     with pytest.raises(FlowSettlementError, match="Unsupported soybean consumption"):
         settle_monthly_flows(state, [invalid])
 
@@ -290,6 +311,7 @@ def test_insufficient_inventory_is_rejected_without_clamping(
     state: MarketState, flow: MarketFlow, quantity: float
 ) -> None:
     """Do not reduce consumption even when it exceeds stock by a tiny amount."""
+    # Arrange
     consumption = flow.model_copy(
         update={
             "region": Region.UNITED_STATES,
@@ -299,6 +321,7 @@ def test_insufficient_inventory_is_rejected_without_clamping(
         }
     )
     original = state.model_dump_json()
+    # Act & Assert
     with pytest.raises(
         FlowSettlementError, match=r"Insufficient inventory.*united_states/soybean_meal"
     ):
@@ -321,6 +344,7 @@ def test_missing_inventory_is_rejected_even_for_reference_supply(
     flow_type: MarketFlowType,
 ) -> None:
     """Require an explicit stock record for every referenced regional commodity."""
+    # Arrange
     record = flow.model_copy(update={"commodity": commodity, "flow_type": flow_type})
     initial = MarketState.from_snapshot(
         MarketSnapshot(
@@ -333,6 +357,7 @@ def test_missing_inventory_is_rejected_even_for_reference_supply(
             ),
         )
     )
+    # Act & Assert
     with pytest.raises(FlowSettlementError, match="Missing inventory for brazil"):
         settle_monthly_flows(initial, [record])
 
@@ -354,15 +379,19 @@ def test_duplicate_keys_are_rejected_including_reference_flows(
     conflicting: bool,
 ) -> None:
     """Reject identical duplicates and different quantities under one flow key."""
+    # Arrange
     record = flow.model_copy(update={"commodity": commodity, "flow_type": flow_type})
     duplicate = record.model_copy(update={"quantity_tonnes": 10} if conflicting else {})
+    # Act & Assert
     with pytest.raises(FlowSettlementError, match="Duplicate flow"):
         settle_monthly_flows(state, [record, duplicate])
 
 
 def test_flow_month_must_match_state(state: MarketState, flow: MarketFlow) -> None:
     """Reject a valid monthly flow belonging to a different simulation step."""
+    # Arrange
     other_month = flow.model_copy(update={"month": date(2021, 2, 1)})
+    # Act & Assert
     with pytest.raises(FlowSettlementError, match=r"Flow month.*market month"):
         settle_monthly_flows(state, [other_month])
 
@@ -375,9 +404,11 @@ def test_quantities_are_revalidated_before_ignoring_reference_supply(
     state: MarketState, flow: MarketFlow, commodity: Commodity, quantity: object
 ) -> None:
     """Reject invalid quantities in both physical supply and ignored product supply."""
+    # Arrange
     record = flow.model_copy(
         update={"commodity": commodity, "quantity_tonnes": quantity}
     )
+    # Act & Assert
     with pytest.raises(FlowSettlementError, match="Invalid flow"):
         settle_monthly_flows(state, [record])
 
@@ -397,6 +428,7 @@ def test_invalid_flow_contracts_are_rejected(
     state: MarketState, flow: MarketFlow, changes: dict[str, object]
 ) -> None:
     """Preserve strict calendar, flow direction, region, and commodity validation."""
+    # Act & Assert
     with pytest.raises(FlowSettlementError, match="Invalid flow"):
         settle_monthly_flows(state, [flow.model_copy(update=changes)])
 
@@ -406,6 +438,7 @@ def test_invalid_state_is_rejected_before_empty_batch(
     state: MarketState, defect: str
 ) -> None:
     """Revalidate nested state data even when no flow records need settlement."""
+    # Arrange
     changes = {
         "month": {"month": date(2021, 1, 2)},
         "duplicate_stock": {
@@ -427,6 +460,7 @@ def test_invalid_state_is_rejected_before_empty_batch(
     invalid = state.model_copy(
         update={"snapshot": state.snapshot.model_copy(update=changes[defect])}
     )
+    # Act & Assert
     with pytest.raises(FlowSettlementError, match="Invalid market state"):
         settle_monthly_flows(invalid, [])
 
@@ -434,6 +468,7 @@ def test_invalid_state_is_rejected_before_empty_batch(
 @pytest.mark.parametrize("kind", ["state", "flow"])
 def test_wrong_record_types_are_domain_errors(state: MarketState, kind: str) -> None:
     """Require typed models rather than silently coercing dictionaries."""
+    # Act & Assert
     if kind == "state":
         with pytest.raises(FlowSettlementError, match="state must be a MarketState"):
             settle_monthly_flows(cast(MarketState, {}), [])
@@ -444,9 +479,11 @@ def test_wrong_record_types_are_domain_errors(state: MarketState, kind: str) -> 
 
 def test_supply_overflow_is_rejected(state: MarketState, flow: MarketFlow) -> None:
     """Report finite inputs whose combined physical stock exceeds float capacity."""
+    # Arrange
     initial = _with_stocks(state, {(Region.BRAZIL, Commodity.SOYBEANS): float_info.max})
     record = flow.model_copy(update={"quantity_tonnes": float_info.max})
     original = initial.model_dump_json()
+    # Act & Assert
     with pytest.raises(FlowSettlementError, match="Inventory overflow"):
         settle_monthly_flows(initial, [record])
     assert initial.model_dump_json() == original
@@ -457,6 +494,7 @@ def test_fractional_and_exact_consumption_stay_nonnegative(
     state: MarketState, flow: MarketFlow, quantity: float
 ) -> None:
     """Keep fractional tonnes unrounded and allow exact exhaustion of product stock."""
+    # Arrange
     initial = _with_stocks(state, {(Region.BRAZIL, Commodity.SOYBEAN_OIL): 0.3})
     record = flow.model_copy(
         update={
@@ -465,7 +503,9 @@ def test_fractional_and_exact_consumption_stay_nonnegative(
             "quantity_tonnes": quantity,
         }
     )
+    # Act
     result = settle_monthly_flows(initial, [record])
+    # Assert
     ending = _stocks(result)[Region.BRAZIL, Commodity.SOYBEAN_OIL]
     assert ending == pytest.approx(0.3 - quantity)
     assert ending >= 0

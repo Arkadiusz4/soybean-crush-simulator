@@ -19,7 +19,9 @@ class _PassiveAgent:
 
 def test_structural_agent_contract() -> None:
     """Accept an independent implementation and preserve its observed snapshot."""
+    # Act & Assert
     assert Agent is AgentImplementation
+    # Arrange
     identity = AgentIdentity(
         agent_id="passive-1", agent_type=AgentType.TRADER, region=Region.BRAZIL
     )
@@ -37,6 +39,7 @@ def test_structural_agent_contract() -> None:
         inventories=(),
     )
     original = snapshot.model_dump()
+    # Act & Assert
     assert agent.identity == identity
     assert agent.decide(snapshot) == ()
     assert snapshot.model_dump() == original

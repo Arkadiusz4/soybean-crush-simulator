@@ -19,6 +19,7 @@ from soybean_sim.simulation import next_month
 )
 def test_next_calendar_month(month: date, expected: date) -> None:
     """Advance real calendar boundaries without depending on month length."""
+    # Act & Assert
     assert next_month(month) == expected
 
 
@@ -27,11 +28,13 @@ def test_next_calendar_month(month: date, expected: date) -> None:
 )
 def test_rejects_ambiguous_months(month: Any) -> None:
     """Require a first-of-month date, consistent with snapshots and price records."""
+    # Act & Assert
     with pytest.raises(ValueError, match="first day of a month"):
         next_month(month)
 
 
 def test_rejects_calendar_overflow() -> None:
     """Report attempts to advance past the last representable calendar month."""
+    # Act & Assert
     with pytest.raises(ValueError, match="maximum supported year"):
         next_month(date(9999, 12, 1))

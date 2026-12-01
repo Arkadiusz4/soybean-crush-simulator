@@ -26,7 +26,9 @@ pytestmark = pytest.mark.skipif(
 
 def test_local_data_preparation() -> None:
     """Load the real sources and verify the assembled initial market coverage."""
+    # Arrange
     month = date(2025, 1, 1)
+    # Act
     balances = load_usda_psd_csv(_DATASETS[0], marketing_year="2024")
     prices = load_world_bank_prices(_DATASETS[1], start_month=month, end_month=month)
     initial = build_simulation_input(
@@ -37,6 +39,7 @@ def test_local_data_preparation() -> None:
         regions=list(Region),
         commodities=list(Commodity),
     )
+    # Assert
     assert len(initial.balances) == 12
     assert len(initial.prices) == 3
     assert len(initial.inventories) == 12
@@ -44,6 +47,7 @@ def test_local_data_preparation() -> None:
 
 def test_local_simulation(monkeypatch: pytest.MonkeyPatch) -> None:
     """Check 12-month simulation invariants with the optional real inputs."""
+    # Arrange
     specification = importlib.util.spec_from_file_location(
         "local_simulation_smoke", _SUPPORT / "smoke_test_simulation.py"
     )
@@ -51,4 +55,5 @@ def test_local_simulation(monkeypatch: pytest.MonkeyPatch) -> None:
     module = importlib.util.module_from_spec(specification)
     monkeypatch.setitem(sys.modules, specification.name, module)
     specification.loader.exec_module(module)
+    # Act & Assert
     assert module.main() == 0

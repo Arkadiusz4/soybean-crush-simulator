@@ -104,8 +104,11 @@ def settings(
 
 def test_historical_ratios_are_not_normalized(prepared: HistoricalMarketInputs) -> None:
     """Retain observed product ratios and explicitly journal their input remainder."""
+    # Arrange
     original = prepared.model_dump_json()
+    # Act
     configs = settings(prepared)["crusher_configs"]
+    # Assert
     for config in configs.values():
         assert config.meal_yield_fraction == 0.76
         assert config.oil_yield_fraction == 0.20
@@ -139,6 +142,7 @@ def test_invalid_historical_yields_block_without_normalization(
     oil: float | None,
 ) -> None:
     """Reject missing, nonfinite, or mass-creating product observations."""
+    # Arrange
     changed = prepared.model_copy(
         update={
             "balances": tuple(
@@ -155,6 +159,7 @@ def test_invalid_historical_yields_block_without_normalization(
             )
         }
     )
+    # Act & Assert
     with pytest.raises(HistoricalMarketError):
         settings(changed)
 
@@ -163,6 +168,7 @@ def test_brazil_oil_shortfall_is_conversion_error_not_rounding(
     prepared: HistoricalMarketInputs,
 ) -> None:
     """Reproduce supplied Brazil 2024 observations with synthetic data elsewhere."""
+    # Arrange
     brazil = {
         Commodity.SOYBEANS: dict(
             production_tonnes=172500000,
@@ -206,11 +212,15 @@ def test_brazil_oil_shortfall_is_conversion_error_not_rounding(
         include_historical_trade=True,
     )
     before = case.model_dump_json()
+    # Act
     old = preflight_historical_market(case, **settings(case, historical=False))
+    # Assert
     assert not old.can_run
     assert "shortfall 2,600.00 t" in " ".join(old.blocking_errors)
+    # Act
     calibrated = settings(case)
     config = calibrated["crusher_configs"][Region.BRAZIL]
+    # Assert
     assert config.meal_yield_fraction == 44383000 / 58162000
     assert config.oil_yield_fraction == 11842000 / 58162000
     assert config.residual_yield_fraction == 1937000 / 58162000
@@ -227,12 +237,15 @@ def test_residual_aware_baseline_and_drought_accounting_are_reproducible(
     prepared: HistoricalMarketInputs,
 ) -> None:
     """Conserve inventory, boundary trade, consumption, and processing residual."""
+    # Arrange
     original = prepared.model_dump_json()
     config = settings(prepared)
+    # Act
     baseline = run_historical_market(prepared, **config)
     comparison = compare_historical_market(
         prepared, **config, drought_config=ArgentinaDroughtConfig()
     )
+    # Assert
     assert baseline == comparison.baseline == run_historical_market(prepared, **config)
     assert comparison == compare_historical_market(
         prepared, **config, drought_config=ArgentinaDroughtConfig()

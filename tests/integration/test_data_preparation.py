@@ -9,9 +9,11 @@ from soybean_sim.models import Commodity, Inventory, Region
 
 def test_assemble_from_local_loader_fixtures() -> None:
     """Combine local loader fixtures without adjusting their reporting periods."""
+    # Arrange
     fixtures = Path(__file__).resolve().parents[1] / "fixtures"
     balances = load_usda_psd_csv(fixtures / "usda/psd_sample.csv")
     prices = load_world_bank_prices(fixtures / "world_bank/pink_sheet_sample.xlsx")
+    # Act
     initial = build_simulation_input(
         balances,
         prices,
@@ -20,6 +22,7 @@ def test_assemble_from_local_loader_fixtures() -> None:
         regions=[Region.BRAZIL],
         commodities=[Commodity.SOYBEANS],
     )
+    # Assert
     assert len(initial.balances) == len(initial.prices) == len(initial.inventories) == 1
     assert initial.balances[0].marketing_year == "2024"
     assert initial.balances[0].production_tonnes == 125500

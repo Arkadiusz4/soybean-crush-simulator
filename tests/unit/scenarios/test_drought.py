@@ -79,6 +79,7 @@ def test_public_api() -> None:
     Returns:
         None: Confirms public exports and the domain-error category.
     """
+    # Assert
     assert {
         "ArgentinaDroughtConfig",
         "ScenarioError",
@@ -110,12 +111,15 @@ def test_default_and_custom_reductions(
     Returns:
         None: Confirms the reduction and unchanged baseline record.
     """
+    # Arrange
     config = (
         ArgentinaDroughtConfig()
         if reduction is None
         else ArgentinaDroughtConfig(production_reduction_fraction=reduction)
     )
+    # Act
     (adjusted,) = apply_argentina_drought(iter([flow]), config=config)
+    # Assert
     assert adjusted.quantity_tonnes == pytest.approx(expected)
     assert adjusted.model_dump(exclude={"quantity_tonnes"}) == flow.model_dump(
         exclude={"quantity_tonnes"}
@@ -135,8 +139,11 @@ def test_only_argentina_soybean_supply_changes(
     Returns:
         None: Confirms selective reduction without filtering or changing baseline data.
     """
+    # Arrange
     original = tuple(item.model_dump_json() for item in mixed_flows)
+    # Act
     adjusted = apply_argentina_drought(mixed_flows, config=ArgentinaDroughtConfig())
+    # Assert
     assert len(adjusted) == len(mixed_flows)
     quantities = {
         (item.month, item.region, item.commodity, item.flow_type): item.quantity_tonnes
@@ -181,12 +188,15 @@ def test_inclusive_and_unbounded_intervals(
     Returns:
         None: Confirms boundary months are included and outside months unchanged.
     """
+    # Arrange
     months = (date(2024, 11, 1), date(2024, 12, 1), date(2025, 1, 1), date(2025, 2, 1))
     records = tuple(flow.model_copy(update={"month": month}) for month in months)
+    # Act
     result = apply_argentina_drought(
         reversed(records),
         config=ArgentinaDroughtConfig(start_month=start, end_month=end),
     )
+    # Assert
     assert tuple(item.month for item in result) == months
     assert tuple(item.quantity_tonnes for item in result) == pytest.approx(expected)
 
@@ -202,7 +212,9 @@ def test_zero_quantities_are_preserved(flow: MarketFlow, reduction: float) -> No
     Returns:
         None: Confirms zero remains present and valid.
     """
+    # Arrange
     zero = flow.model_copy(update={"quantity_tonnes": 0})
+    # Act & Assert
     assert apply_argentina_drought(
         [zero], config=ArgentinaDroughtConfig(production_reduction_fraction=reduction)
     ) == (zero,)
@@ -219,8 +231,11 @@ def test_missing_argentina_and_empty_inputs_are_allowed(
     Returns:
         None: Confirms no minimum coverage or implicit zero records.
     """
+    # Arrange
     records = tuple(item for item in mixed_flows if item.region != Region.ARGENTINA)
+    # Act
     result = apply_argentina_drought(records, config=ArgentinaDroughtConfig())
+    # Assert
     assert set(result) == set(records)
     assert apply_argentina_drought(iter(()), config=ArgentinaDroughtConfig()) == ()
 
@@ -240,8 +255,10 @@ def test_duplicate_keys_are_rejected_even_outside_drought(
     Returns:
         None: Confirms every duplicate key is rejected even outside the date interval.
     """
+    # Arrange
     first = flow.model_copy(update={"region": region})
     duplicate = first.model_copy(update={"quantity_tonnes": duplicate_quantity})
+    # Act & Assert
     with pytest.raises(ScenarioError, match=r"Duplicate flow.*2024-12-01"):
         apply_argentina_drought(
             [first, duplicate],
@@ -283,9 +300,12 @@ def test_configuration_fields_are_strict_and_revalidated(
     Returns:
         None: Confirms Pydantic errors at construction and scenario errors at the API.
     """
+    # Act & Assert
     with pytest.raises(ValidationError):
         ArgentinaDroughtConfig.model_validate({field: value})
+    # Arrange
     invalid = ArgentinaDroughtConfig().model_copy(update={field: value})
+    # Act & Assert
     with pytest.raises(ScenarioError, match="Invalid drought configuration"):
         apply_argentina_drought([flow], config=invalid)
 
@@ -300,9 +320,11 @@ def test_configuration_interval_and_immutability(flow: MarketFlow) -> None:
         None: Confirms temporal validation, immutability, unknown-field rejection,
             and JSON round trips.
     """
+    # Arrange
     config = ArgentinaDroughtConfig(
         start_month=date(2024, 12, 1), end_month=date(2025, 1, 1)
     )
+    # Act & Assert
     assert (
         ArgentinaDroughtConfig.model_validate_json(config.model_dump_json()) == config
     )
@@ -327,6 +349,7 @@ def test_configuration_must_be_the_correct_model(config: object) -> None:
     Returns:
         None: Confirms configuration validation precedes empty-flow handling.
     """
+    # Act & Assert
     with pytest.raises(ScenarioError, match="config must be an ArgentinaDroughtConfig"):
         apply_argentina_drought((), config=cast(ArgentinaDroughtConfig, config))
 
@@ -341,6 +364,7 @@ def test_invalid_collection_or_record_types(records: object) -> None:
     Returns:
         None: Confirms errors rather than silent filtering.
     """
+    # Act & Assert
     with pytest.raises(ScenarioError, match="MarketFlow"):
         apply_argentina_drought(
             cast(tuple[MarketFlow, ...], records), config=ArgentinaDroughtConfig()
@@ -376,7 +400,9 @@ def test_all_records_are_revalidated_before_returning(
     Returns:
         None: Confirms row context and complete validation outside the drought period.
     """
+    # Arrange
     invalid = flow.model_copy(update={"region": Region.BRAZIL, **changes})
+    # Act & Assert
     with pytest.raises(ScenarioError, match="Invalid flow 2"):
         apply_argentina_drought(
             [flow, invalid], config=ArgentinaDroughtConfig(start_month=date(2026, 1, 1))
@@ -395,9 +421,11 @@ def test_soybean_consumption_is_unsupported(flow: MarketFlow, quantity: float) -
     Returns:
         None: Confirms unsupported consumption is rejected rather than reduced.
     """
+    # Arrange
     consumption = flow.model_copy(
         update={"flow_type": MarketFlowType.CONSUMPTION, "quantity_tonnes": quantity}
     )
+    # Act & Assert
     with pytest.raises(ScenarioError, match="unsupported soybean consumption"):
         apply_argentina_drought([consumption], config=ArgentinaDroughtConfig())
 
@@ -413,6 +441,7 @@ def test_shuffled_inputs_are_deterministic_and_baseline_is_isolated(
     Returns:
         None: Confirms stable ordering, independent repeated use, and immutable results.
     """
+    # Arrange
     baseline = [
         item.model_copy(update={"month": month})
         for month in (date(2025, 1, 1), date(2024, 12, 1))
@@ -420,7 +449,9 @@ def test_shuffled_inputs_are_deterministic_and_baseline_is_isolated(
     ]
     config = ArgentinaDroughtConfig()
     original = ([item.model_dump_json() for item in baseline], config.model_dump_json())
+    # Act
     expected = apply_argentina_drought(baseline, config=config)
+    # Assert
     keys = [
         (item.month, item.region.value, item.commodity.value, item.flow_type.value)
         for item in expected
@@ -453,11 +484,14 @@ def test_largest_finite_supply_remains_finite(
     Returns:
         None: Confirms validated adjusted quantities remain finite and nonnegative.
     """
+    # Arrange
     maximum = flow.model_copy(update={"quantity_tonnes": float_info.max})
+    # Act
     (result,) = apply_argentina_drought(
         [maximum],
         config=ArgentinaDroughtConfig(production_reduction_fraction=reduction),
     )
+    # Assert
     assert math.isfinite(result.quantity_tonnes)
     assert 0 <= result.quantity_tonnes <= float_info.max
     assert result.quantity_tonnes == pytest.approx(float_info.max * (1 - reduction))
@@ -474,6 +508,7 @@ def test_generated_and_adjusted_flows_work_with_physical_engine(
     Returns:
         None: Confirms engine compatibility with unchanged baseline flows and state.
     """
+    # Arrange
     balance = MarketBalance(
         region=Region.ARGENTINA,
         commodity=Commodity.SOYBEANS,
@@ -512,9 +547,11 @@ def test_generated_and_adjusted_flows_work_with_physical_engine(
         )
     )
     original = state.model_dump_json()
+    # Act
     result = run_simulation(
         state, [], crusher_configs={}, months=1, monthly_flows=adjusted
     )
+    # Assert
     assert result.monthly_results[0].market_flows == adjusted
     assert (
         next(

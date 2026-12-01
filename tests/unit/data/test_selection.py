@@ -54,6 +54,7 @@ def options() -> dict[str, Any]:
 
 def test_public_exports() -> None:
     """Expose the selector and its domain exception through the data package."""
+    # Assert
     assert select_market_data is _selection.select_market_data
     assert MarketDataSelectionError is _selection.MarketDataSelectionError
     assert issubclass(MarketDataSelectionError, ValueError)
@@ -63,9 +64,12 @@ def test_selects_complete_deterministic_records_without_mutation(
     balances: list[MarketBalance], prices: list[CommodityPrice], options: dict[str, Any]
 ) -> None:
     """Select sorted original records without altering input lists or missing values."""
+    # Arrange
     original_balances = list(balances)
     original_prices = list(prices)
+    # Act
     selected_balances, selected_prices = select_market_data(balances, prices, **options)
+    # Assert
     assert len(selected_balances) == 4
     assert (
         len(selected_prices) == 2
@@ -94,8 +98,11 @@ def test_selects_only_the_requested_subset(
     balances: list[MarketBalance], prices: list[CommodityPrice], options: dict[str, Any]
 ) -> None:
     """Exclude unrequested regions and commodities without requiring their coverage."""
+    # Arrange
     options.update(regions=[Region.BRAZIL], commodities=[Commodity.SOYBEANS])
+    # Act
     selected_balances, selected_prices = select_market_data(balances, prices, **options)
+    # Assert
     assert len(selected_balances) == len(selected_prices) == 1
     assert selected_balances[0].region is Region.BRAZIL
     assert selected_balances[0].commodity is Commodity.SOYBEANS
@@ -106,6 +113,7 @@ def test_ignores_conflicts_outside_selected_scope(
     balances: list[MarketBalance], prices: list[CommodityPrice], options: dict[str, Any]
 ) -> None:
     """Filter other years, months, regions, and commodities before duplicate checks."""
+    # Arrange
     options.update(regions=[Region.UNITED_STATES], commodities=[Commodity.SOYBEANS])
     expected = select_market_data(balances, prices, **options)
     for production in (200, 300):
@@ -138,6 +146,7 @@ def test_ignores_conflicts_outside_selected_scope(
                 }
             )
         )
+    # Act & Assert
     assert select_market_data(balances, prices, **options) == expected
 
 
@@ -149,6 +158,7 @@ def test_labels_and_months_are_independent(
     year_label: str,
 ) -> None:
     """Match source labels without deriving calendar dates or monthly quantities."""
+    # Arrange
     annual_records = [
         item.model_copy(update={"marketing_year": year_label}) for item in balances
     ]
@@ -156,9 +166,11 @@ def test_labels_and_months_are_independent(
         item.model_copy(update={"month": date(2050, 6, 1)}) for item in prices
     ]
     options.update(marketing_year=f" {year_label} ", price_month=date(2050, 6, 1))
+    # Act
     selected_balances, selected_prices = select_market_data(
         annual_records, monthly_records, **options
     )
+    # Assert
     assert {item.marketing_year for item in selected_balances} == {year_label}
     assert {item.production_tonnes for item in selected_balances} == {100}
     assert {item.month for item in selected_prices} == {date(2050, 6, 1)}
@@ -168,9 +180,11 @@ def test_identical_duplicates_count_once(
     balances: list[MarketBalance], prices: list[CommodityPrice], options: dict[str, Any]
 ) -> None:
     """Collapse equal records while keeping their original first instances."""
+    # Arrange
     expected = select_market_data(balances, prices, **options)
     balances.append(balances[0].model_copy())
     prices.append(prices[0].model_copy())
+    # Act & Assert
     assert select_market_data(balances, prices, **options) == expected
 
 
@@ -182,9 +196,12 @@ def test_conflicting_balances_identify_the_requested_key(
     changes: dict[str, Any],
 ) -> None:
     """Distinguish conflicting quantities, including unknown versus known zero."""
+    # Arrange
     balances.append(balances[0].model_copy(update=changes))
+    # Act
     with pytest.raises(MarketDataSelectionError) as caught:
         select_market_data(balances, prices, **options)
+    # Assert
     message = str(caught.value)
     assert "Conflicting balances" in message
     assert "united_states/soybeans" in message
@@ -201,9 +218,12 @@ def test_conflicting_prices_include_provenance(
     changes: dict[str, Any],
 ) -> None:
     """Treat different prices or source labels as conflicting records for one key."""
+    # Arrange
     prices.append(prices[0].model_copy(update=changes))
+    # Act
     with pytest.raises(MarketDataSelectionError) as caught:
         select_market_data(balances, prices, **options)
+    # Assert
     assert "Conflicting prices for soybeans in 2021-01-01" in str(caught.value)
 
 
@@ -211,9 +231,12 @@ def test_every_explicit_region_commodity_pair_is_required(
     balances: list[MarketBalance], prices: list[CommodityPrice], options: dict[str, Any]
 ) -> None:
     """Name all absent requested pairs even if the historical dataset lacks them."""
+    # Arrange
     options["regions"].append(Region.EUROPEAN_UNION)
+    # Act
     with pytest.raises(MarketDataSelectionError) as caught:
         select_market_data(balances, prices, **options)
+    # Assert
     assert str(caught.value) == (
         "Missing balances for marketing year '2020/21': "
         "european_union/soybean_meal, european_union/soybeans"
@@ -228,10 +251,12 @@ def test_empty_input_records_report_missing_coverage(
     missing: str,
 ) -> None:
     """Reject empty historical collections when the requested selection is nonempty."""
+    # Arrange
     if missing == "balances":
         balances.clear()
     else:
         prices.clear()
+    # Act & Assert
     with pytest.raises(MarketDataSelectionError, match="Missing"):
         select_market_data(balances, prices, **options)
 
@@ -252,7 +277,9 @@ def test_other_periods_cannot_substitute_for_requested_data(
     expected: str,
 ) -> None:
     """Require exact period matches rather than falling back to available records."""
+    # Arrange
     options[field] = period
+    # Act & Assert
     with pytest.raises(MarketDataSelectionError, match=expected):
         select_market_data(balances, prices, **options)
 
@@ -261,8 +288,10 @@ def test_missing_global_price_lists_only_commodities(
     balances: list[MarketBalance], prices: list[CommodityPrice], options: dict[str, Any]
 ) -> None:
     """Report commodity price gaps without inventing per-region requirements."""
+    # Act
     with pytest.raises(MarketDataSelectionError) as caught:
         select_market_data(balances, prices[:1], **options)
+    # Assert
     assert str(caught.value) == "Missing global prices for 2021-01-01: soybean_meal"
 
 
@@ -295,7 +324,9 @@ def test_invalid_requests_are_selection_errors(
     invalid: Any,
 ) -> None:
     """Validate period types, nonempty selections, and supported identifiers."""
+    # Arrange
     options[field] = invalid
+    # Act & Assert
     with pytest.raises(MarketDataSelectionError):
         select_market_data(balances, prices, **options)
 
@@ -304,6 +335,7 @@ def test_one_pass_iterables_and_repeated_identifiers(
     balances: list[MarketBalance], prices: list[CommodityPrice], options: dict[str, Any]
 ) -> None:
     """Consume generators once and collapse repeated identifiers into one request."""
+    # Arrange
     expected = select_market_data(balances, prices, **options)
     options.update(
         regions=(Region(region) for region in ("brazil", "brazil", "united_states")),
@@ -311,4 +343,5 @@ def test_one_pass_iterables_and_repeated_identifiers(
             Commodity(item) for item in ("soybeans", "soybean_meal", "soybeans")
         ),
     )
+    # Act & Assert
     assert select_market_data(iter(balances), iter(prices), **options) == expected
